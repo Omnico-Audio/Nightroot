@@ -1,0 +1,76 @@
+# Builds the Windows VST3 (64-bit), tests it and adds a zip to the release page when it is run by hand or a v* tag is pushed.
+name: Windows plugin
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write            # to attach the zip to the release
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      PLUGINVAL_VERSION: v1.0.4
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Configure and build
+        run: |
+          cmake -S . -B build -A x64
+          cmake --build build --config Release --parallel
+
+      - name: Unit tests
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Stage and check the bundle
+        run: |
+          mkdir dist
+          cp -r build/Nightroot_artefacts/Release/VST3/Nightroot.vst3 dist/
+          DLL=dist/Nightroot.vst3/Contents/x86_64-win/Nightroot.vst3
+          test -s "$DLL"
+          DUMP="$(ls "/c/Program Files/Microsoft Visual Studio/2022/"*/VC/Tools/MSVC/*/bin/Hostx64/x64/dumpbin.exe | tail -1)"
+          "$DUMP" -nologo -dependents "$DLL" | tee deps.txt
+          if grep -iE 'vcruntime|msvcp' deps.txt; then echo "needs the Visual C++ redistributable"; exit 1; fi
+
+      - name: pluginval
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/pluginval.zip" \
+            "https://github.com/Tracktion/pluginval/releases/download/${PLUGINVAL_VERSION}/pluginval_Windows.zip"
+          7z x -y -o"$RUNNER_TEMP/pluginval" "$RUNNER_TEMP/pluginval.zip" > /dev/null
+          "$RUNNER_TEMP/pluginval/pluginval.exe" --strictness-level 7 --validate "$(cygpath -w "$PWD/dist/Nightroot.vst3")"
+
+      - name: Package
+        run: |
+          NAME="v$(sed -n 's/^project(Nightroot VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
+          test "$NAME" != v; echo "VERSION=$NAME" >> "$GITHUB_ENV"
+          (cd dist && 7z a -tzip "../Nightroot-Windows-$NAME.zip" Nightroot.vst3 > /dev/null)
+          sha256sum Nightroot-Windows-*.zip
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: Nightroot-Windows-*.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Nightroot $VERSION" --notes "Unzip and copy Nightroot.vst3 to your VST3 folder." || true
+          fi
+          gh release upload "$VERSION" Nightroot-Windows-*.zip --clobber --repo "$GITHUB_REPOSITORY"

@@ -12,6 +12,8 @@ No Mac at hand: push this folder to a GitHub repository and run the "macOS plugi
 
 **Download:** a ready-made Mac build (VST3 and AU, Apple Silicon and Intel) is on the Releases page. It is not notarised, so macOS blocks it until you clear the quarantine flag: `xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/Nightroot.vst3` (same for `Components/Nightroot.component`).
 
+**Windows:** a 64-bit VST3 is on the same page. Unzip it and copy the `Nightroot.vst3` folder to `C:\Program Files\Common Files\VST3`, then rescan plug-ins. It is not code-signed.
+
 **Status:** the Mac build passes the unit tests, auval and pluginval on GitHub. It has not been tried in a DAW yet.
 
 ## Use it
