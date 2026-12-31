@@ -78,7 +78,7 @@ class SineShaper {
 public:
     static constexpr int kH = 8, kA = 96;
     template <class Curve> void build(Curve&& f, double maxAmp) noexcept {   // f odd; rebuild only when the curve changes (drive = amp)
-        constexpr int Q = 32; scale = kA / maxAmp;
+        static constexpr int Q = 32; scale = kA / maxAmp;
         double sn[Q][kH];
         for (int q = 0; q < Q; ++q) for (int n = 0; n < kH; ++n) sn[q][n] = std::sin((2 * n + 1) * (q + 0.5) * kPi / (2 * Q));
         for (int i = 0; i <= kA; ++i) {

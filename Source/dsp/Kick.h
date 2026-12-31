@@ -161,7 +161,7 @@ public:
 private:
     KickParams last{}; double lastSr = 0; bool valid = false;
     void driveTable(const KickParams& p) noexcept {
-        constexpr int Q = 32;                          // quarter wave = 128-point DFT
+        static constexpr int Q = 32;                          // quarter wave = 128-point DFT
         static const auto sn = [] { std::array<std::array<double, kOdd>, Q> s{};
             for (int q = 0; q < Q; ++q)
                 for (int n = 0; n < kOdd; ++n) s[q][n] = std::sin((2 * n + 1) * (q + 0.5) * kTwoPi / (4 * Q));
@@ -218,7 +218,7 @@ private:
             c2[i] = 2 * std::cos(kTwoPi * f / fs);
             y1[i] = std::sin(kTwoPi * (ph - f / fs)); y2[i] = std::sin(kTwoPi * (ph - 2 * f / fs));
         }
-        constexpr int H = 32;                          // half length of the offline decimator, per output side
+        static constexpr int H = 32;                          // half length of the offline decimator, per output side
         const double grit = db(p.gritDb), ke = std::exp(-1 / (tau * fs));
         double env = 1, pk = 1e-12; float* out = plan.click.data();
         for (int n = 0; n < N; ++n) out[n] = 0;
