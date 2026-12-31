@@ -1,0 +1,176 @@
+# Builds the VST3 and AU, tests them and puts a zip on the release page when a v* tag is pushed.
+# Without the five DEVID_*/NOTARY_* secrets the result is ad hoc signed; with them it is
+# Developer ID signed, notarised and stapled.
+name: macOS plugin
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write            # to attach the zip to the release
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26          # pinned; macos-latest moves under you
+    timeout-minutes: 45
+    env:
+      AU_TYPE: aumu            # instrument
+      AU_SUBTYPE: Nrt1         # must equal PLUGIN_CODE
+      AU_MANU: Nrot            # must equal PLUGIN_MANUFACTURER_CODE
+      PLUGINVAL_VERSION: v1.0.4
+      HAS_DEVID: ${{ secrets.DEVID_P12_BASE64 != '' }}
+    defaults:
+      run:
+        shell: bash            # GitHub runs this with -eo pipefail
+    steps:
+      # For releases, pin every action to a full commit SHA.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Toolchain versions
+        run: |
+          sw_vers
+          xcodebuild -version
+          cmake --version
+          ninja --version
+
+      - name: Configure and build
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0
+          cmake --build build
+
+      - name: Unit tests
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Stage bundles
+        run: |
+          mkdir -p dist
+          n=0
+          while IFS= read -r -d '' b; do
+            ditto "$b" "dist/$(basename "$b")"
+            n=$((n + 1))
+          done < <(find build -path '*_artefacts/Release/*' -type d \
+                     \( -name '*.vst3' -o -name '*.component' \) -prune -print0)
+          test "$n" -eq 2 || { echo "expected VST3 and AU, found $n"; exit 1; }
+
+      - name: Check architectures, minimum OS, linked libraries
+        run: |
+          for b in dist/*.vst3 dist/*.component; do
+            for exe in "$b"/Contents/MacOS/*; do
+              lipo "$exe" -verify_arch arm64 x86_64
+              vtool -show-build "$exe"
+              # anything outside the system would be missing on the user's Mac
+              if otool -L "$exe" | grep -E '^[[:space:]]' \
+                 | grep -vE '^[[:space:]]+(/usr/lib/|/System/Library/|@rpath/|@loader_path/|@executable_path/)'; then
+                echo "non-system library linked in $exe"; exit 1
+              fi
+            done
+          done
+
+      - name: Import Developer ID certificate
+        if: env.HAS_DEVID == 'true'
+        env:
+          P12: ${{ secrets.DEVID_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.DEVID_P12_PASSWORD }}
+        run: |
+          KC="$RUNNER_TEMP/sign.keychain-db"
+          KCP="$(uuidgen)"
+          printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KCP" "$KC"
+          security set-keychain-settings -lut 3600 "$KC"
+          security unlock-keychain -p "$KCP" "$KC"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KC" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KCP" "$KC" > /dev/null
+          security list-keychains -d user -s "$KC" login.keychain-db
+          ID="$(security find-identity -v -p codesigning "$KC" | awk '/Developer ID Application/ {print $2; exit}')"
+          test -n "$ID"
+          echo "SIGN_ID=$ID" >> "$GITHUB_ENV"
+
+      # Always re-sign. JUCE 9.0.7 ad hoc signs the VST3 and only then writes
+      # Contents/Resources/moduleinfo.json; the AU is not bundle-signed at all
+      # when the copy step is off. Nothing may modify a bundle after this.
+      - name: Sign
+        run: |
+          for b in dist/*.vst3 dist/*.component; do
+            xattr -cr "$b"
+            if [ -n "${SIGN_ID:-}" ]; then
+              codesign --force --sign "$SIGN_ID" --options runtime --timestamp "$b"
+            else
+              codesign --force --sign - --timestamp=none "$b"
+            fi
+            codesign --verify --deep --strict --verbose=2 "$b"
+            codesign -dv --verbose=4 "$b"
+          done
+
+      - name: Install on the runner
+        run: |
+          VST3="$HOME/Library/Audio/Plug-Ins/VST3"
+          AU="$HOME/Library/Audio/Plug-Ins/Components"
+          mkdir -p "$VST3" "$AU"
+          for b in dist/*.vst3;      do ditto "$b" "$VST3/$(basename "$b")"; done
+          for b in dist/*.component; do ditto "$b" "$AU/$(basename "$b")";   done
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+
+      - name: auval
+        run: auval -v "$AU_TYPE" "$AU_SUBTYPE" "$AU_MANU"
+
+      - name: pluginval
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/pluginval.zip" \
+            "https://github.com/Tracktion/pluginval/releases/download/${PLUGINVAL_VERSION}/pluginval_macOS.zip"
+          ditto -x -k "$RUNNER_TEMP/pluginval.zip" "$RUNNER_TEMP/pluginval"
+          PV="$RUNNER_TEMP/pluginval/pluginval.app/Contents/MacOS/pluginval"
+          for b in dist/*.vst3; do
+            "$PV" --strictness-level 7 "$b"
+          done
+
+      - name: Notarise and staple
+        if: env.HAS_DEVID == 'true'
+        env:
+          APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
+          APPLE_PW: ${{ secrets.NOTARY_APP_PASSWORD }}
+          TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
+        run: |
+          ditto -c -k dist "$RUNNER_TEMP/notary.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/notary.zip" --wait \
+            --apple-id "$APPLE_ID" --password "$APPLE_PW" --team-id "$TEAM_ID" \
+            | tee "$RUNNER_TEMP/notary.txt"
+          grep -q 'status: Accepted' "$RUNNER_TEMP/notary.txt"
+          for b in dist/*.vst3 dist/*.component; do
+            xcrun stapler staple "$b"
+            xcrun stapler validate "$b"
+          done
+
+      # Zip ourselves: upload-artifact's own zip drops executable bits.
+      - name: Package
+        run: |
+          NAME="${GITHUB_REF_NAME//\//-}"
+          ditto -c -k dist "Nightroot-macOS-$NAME.zip"
+          shasum -a 256 Nightroot-macOS-*.zip
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: Nightroot-macOS-*.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" Nightroot-macOS-*.zip --repo "$GITHUB_REPOSITORY" \
+            --title "Nightroot $GITHUB_REF_NAME" \
+            --notes "macOS 12 or later, Apple Silicon and Intel. Unzip, then copy Nightroot.vst3 to ~/Library/Audio/Plug-Ins/VST3 and Nightroot.component to ~/Library/Audio/Plug-Ins/Components."

@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+# One list of FM controls. Writes: the kfm.* and bfm.* parameters into tools/presets.json, Source/FmKnobs.inc and web/fmknobs.json.
+# The parameter order must match the enums in Source/dsp/Fm.h.
+import json,os
+R=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..')
+co='|'.join(['0.5']+[str(i) for i in range(1,49)]); onoff='Off|On'
+G=[ # key,label,lo,hi,default(kick,bass),unit,log,steps,tip
+('mix','FM amount',0,1,(0,0),'x',0,None,('Crossfades the kick body from its own sine to the four operators. Click, length and drive still apply.','Crossfades the bass mid layer from saw and growl to the four operators. The sub stays a clean sine.')),
+('algo','Algorithm',0,10,(0,0),'',0,'|'.join(str(i) for i in range(1,12)),'How the operators are wired. Operators on the bottom row are heard; the ones above bend the ones below.'),
+('tone','Tone',200,20000,(20000,20000),'Hz',1,None,'Weakens modulators above this pitch. Lower is rounder.'),
+('time','Time',.25,4,(1,1),'x',1,None,'Stretches every FM envelope at once.'),
+('ftype','Filter',0,5,(0,0),'',0,'Off|Low 12|Low 24|High|Band|Notch','Filter on the summed operators.'),
+('fcut','Filter cutoff',30,12000,(2000,2000),'Hz',1,None,'Resting cutoff of the FM filter.'),
+('freso','Filter reso',0,1,(.1,.1),'x',0,None,'Resonance of the FM filter.'),
+('fenv','Filter env',-4,4,(0,0),'oct',0,None,'How far the cutoff starts above or below its resting point.'),
+('fdec','Filter decay',5,2000,(80,80),'ms',1,None,'How fast the cutoff returns to its resting point.'),
+('lmode','LFO mode',0,2,(2,2),'',0,'Free|Key|Tempo','Free: rate in Hz. Key: rate follows the root note. Tempo: rate in note lengths.'),
+('lwave','LFO wave',0,5,(0,0),'',0,'Sine|Triangle|Saw up|Saw down|Square|Random','Shape of the LFO. It restarts with every note.'),
+('lhz','LFO rate',.1,2000,(20,20),'Hz',1,None,'Rate in Free and Key mode. High rates act as a fifth operator.'),
+('lsync','LFO sync',0,6,(3,3),'',0,'1/4|1/8|1/8T|1/16|1/16T|1/32|1/64','Rate in Tempo mode.'),
+('lpitch','LFO pitch',0,24,(0,0),'st',0,None,'How far the LFO bends the operators that have LFO switched on.'),
+('ldest','LFO to',0,3,(0,0),'',0,'Off|FM depth|Volume|Filter','A second target for the LFO.'),
+('lamt','LFO amount',-1,1,(0,0),'x',0,None,'How far the LFO moves its second target.'),
+]
+#              A          B          C          D
+O=[
+('wave','Wave',0,10,((0,0,0,0),)*2,'',0,'Sine|Sine 8 bit|Sine 4 bit|Saw 3|Saw 8|Saw 32|Square 3|Square 8|Square 32|Triangle|Noise','Waveform. The number is how many harmonics it has.'),
+('coarse','Coarse',0,48,((1,1,2,3),(1,1,2,3)),'',0,co,'Pitch as a multiple of the note. Whole numbers keep the sound in tune.'),
+('fine','Fine',0,1000,((0,)*4,)*2,'',0,None,'Thousandths added to Coarse. Small amounts beat; large amounts sound metallic.'),
+('fixed','Fixed',0,1,((0,)*4,)*2,'',0,onoff,'Ignore the note and use Frequency instead.'),
+('hz','Frequency',10,8000,((50,200,400,800),)*2,'Hz',1,None,'Pitch when Fixed is on.'),
+('level','Level',-60,0,((0,-14,-60,-60),(0,-12,-60,-60)),'dB',0,None,'Loudness of a heard operator, or FM depth of one that bends another.'),
+('fb','Feedback',0,1,((0,)*4,)*2,'x',0,None,'The operator bends itself: sine, then saw, then noise.'),
+('phase','Phase',0,360,((0,)*4,)*2,'deg',0,None,'Start point of the wave at every note.'),
+('att','Attack',.1,2000,((.1,)*4,(.1,)*4),'ms',1,None,'Rise time of this operator.'),
+('dec','Decay',1,5000,((300,40,40,40),(200,120,120,120)),'ms',1,None,'Time to fall to Sustain.'),
+('sus','Sustain',0,1,((.3,0,0,0),(1,.3,.3,.3)),'x',0,None,'Level held after the decay.'),
+('rel','Release',1,1000,((10,10,10,10),(5,5,5,5)),'ms',1,None,'Fade that finishes exactly when the note ends, so the kick never runs into the bass.'),
+('loop','Loop',0,7,((0,)*4,)*2,'',0,'Off|Loop|1/8|1/16|1/16T|1/32|1/32T|1/64','Restarts the envelope while the note sounds: when it reaches Sustain, or in time with the beat.'),
+('vel','Accent',-1,1,((0,)*4,)*2,'x',0,None,'How much soft and ghost notes, or quiet kicks, turn this operator down. Negative turns it up.'),
+('sweep',('Follow sweep','Pitch env'),0,1,((1,1,1,1),(1,1,1,1)),'',0,onoff,("Follow the kick's pitch sweep. Off holds a steady pitch.",'Follow the FM pitch envelope.')),
+('lfo','LFO pitch',0,1,((0,)*4,)*2,'',0,onoff,'Let the LFO bend the pitch of this operator.'),
+]
+rows=[]   # key,id,label,name,lo,hi,def,unit,log,steps,tip
+pick=lambda v,m: v[m] if isinstance(v,tuple) else v
+for m,(pre,mod) in enumerate((('kfm','Kick FM'),('bfm','Bass FM'))):
+    for k,l,lo,hi,d,u,lg,st,tip in G: rows.append((f'{pre}.{k}',f'{pre}_{k}',l,mod+' '+(l if l!='FM amount' else 'amount'),lo,hi,d[m],u,lg,st,pick(tip,m)))
+    for i,c in enumerate('ABCD'):
+        for k,l,lo,hi,d,u,lg,st,tip in O: l=pick(l,m); rows.append((f'{pre}.{c.lower()}_{k}',f'{pre}_{c.lower()}_{k}',l,f'{mod} {c} {l}',lo,hi,d[m][i],u,lg,st,pick(tip,m)))
+    if m: rows+=[('bfm.pitch','bfm_pitch','Pitch env','Bass FM Pitch env',-48,48,0,'st',0,None,'How far operators with Pitch env on start above or below the note.'),('bfm.ptime','bfm_ptime','Pitch time','Bass FM Pitch time',2,1000,40,'ms',1,None,'How fast the pitch envelope reaches the note.')]
+f=os.path.join(R,'tools/presets.json'); d=json.load(open(f))
+for k in [k for k in d['params'] if k[:4] in('kfm.','bfm.')]: del d['params'][k]
+for s in d['styles'].values():
+    for k in [k for k in s if k[:4] in('kfm.','bfm.')]: del s[k]
+for r in rows:
+    d['params'][r[0]]={'unit':r[7],'min':r[4],'max':r[5],'reports':'fm'}
+    for s in d['styles'].values(): s[r[0]]=r[6]
+json.dump(d,open(f,'w'),indent=1,ensure_ascii=False)
+q=lambda s:json.dumps(s,ensure_ascii=False); n=lambda v:('%g'%v if '.' not in '%g'%v else '%gf'%v)
+with open(os.path.join(R,'Source/FmKnobs.inc'),'w') as o:
+    o.write('// Generated by tools/gen_fm.py. Do not edit.\n')
+    for r in rows: o.write(' {%s,%s,p_%s,%s,%s,%s,%s,%s,%s,%s,%s},\n'%(q(r[1]),q(r[3]),r[0].replace('.','_'),n(r[4]),n(r[5]),n(r[6]),q(r[7]),'true' if r[8] else 'false',q(r[10]),q(r[9]) if r[9] else 'nullptr',q(r[2])))
+json.dump([[r[1],r[2],r[0].replace('.','_'),r[4],r[5],r[6],r[7],r[8],r[10]]+([r[9].split('|')] if r[9] else []) for r in rows],open(os.path.join(R,'web/fmknobs.json'),'w'),separators=(',',':'),ensure_ascii=False)
+print(len(rows),'FM controls')

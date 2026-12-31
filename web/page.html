@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nightroot</title>
+<meta name="claude:search" content="Nightroot is a playable browser instrument that makes only the kick drum and rolling bass of dark psytrance. Press Play, pick one of 49 presets in five styles (dark/forest, hi-tech, zenonesque, twilight, hypnotic), and shape the groove with Darkness and Depth knobs, four-operator FM for kick and bass, a step sequencer and a live kick-and-bass scope. It looks like a dark audio plug-in with amber and blue controls, similar to a drum machine or synth VST.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#0e0f12;--panel:#16181d;--hover:#21242b;--line:#2a2d35;--ring:#454954;--ink:#ece9e3;--dim:#a2a4ab;--kick:#f2a65a;--bass:#5bb8f0;--bad:#ff6b7f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Inter,system-ui,sans-serif;overflow-x:clip}
+button,select,input{font:inherit;color:inherit}
+button{background:var(--panel);border:1px solid var(--line);border-radius:6px;min-height:40px;padding:0 14px;cursor:pointer}
+button:hover{background:var(--hover)}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}
+:focus-visible{outline:2px solid var(--bass);outline-offset:2px}
+.wrap{max-width:1100px;margin:0 auto;padding:16px clamp(12px,3vw,24px) 40px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<style>
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px}
+h1{font:700 28px/1.05 "Inter Tight",Inter,sans-serif;margin:0 10px 0 0;letter-spacing:-.01em}
+#play{background:var(--kick);color:#17120c;border-color:var(--kick);font-weight:700;min-width:104px;min-height:44px;font-size:16px}
+#play:hover{filter:brightness(1.08)}
+#play.on{background:var(--ink);border-color:var(--ink)}
+.group{display:flex;gap:6px;align-items:center}
+select{background:var(--panel);border:1px solid var(--line);border-radius:6px;min-height:40px;padding:0 10px;max-width:100%}
+#preset{width:180px}
+@media(max-width:600px){.macros .big{grid-column:span 1}}
+.bpm{display:flex;align-items:center;gap:6px;color:var(--dim)}
+#bpm{width:72px;min-height:40px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:0 8px;font-size:16px;color:var(--ink)}
+.sp{flex:1}
+</style>
+<header>
+  <h1>Nightroot</h1>
+  <button id="play" title="Space bar">Play</button>
+  <div class="group"><button id="prev" aria-label="Previous preset">‹</button><select id="preset" aria-label="Preset"></select><button id="next" aria-label="Next preset">›</button></div>
+  <select id="root" aria-label="Root note" title="Root of kick and bass. F to G# is the usual range; lower notes are quieter on most systems."></select>
+  <label class="bpm">BPM <input id="bpm" type="number" min="70" max="220" step="1" value="150"></label>
+  <span class="sp"></span>
+  <button id="lock" aria-pressed="true" title="Trims the kick's sweep so its phase meets the first bass note.">Phase lock</button>
+  <button id="mono" aria-pressed="false">Mono</button>
+  </header>
+
+<style>
+.scope{position:relative;background:var(--panel);border-radius:8px;height:clamp(170px,26vw,240px);overflow:hidden}
+#scope{position:absolute;inset:0;width:100%;height:100%}
+.scope p{position:absolute;margin:0;top:10px;left:14px;right:14px;display:flex;justify-content:space-between;gap:12px;font-size:14px}
+#status.bad{color:var(--bad)}
+.legend{color:var(--dim);white-space:nowrap}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin:0 5px 0 12px;vertical-align:0}
+</style>
+<div class="scope"><canvas id="scope" aria-label="Kick and bass over one beat"></canvas>
+  <p><span id="status">Press Play to hear it</span><span class="legend"><i style="background:var(--kick)"></i>Kick<i style="border:2px solid var(--bass)"></i>Bass</span></p></div>
+
+<style>
+.bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:14px 0 8px}
+.slot{min-width:40px;padding:0}
+#bars{display:flex;gap:4px;color:var(--dim);align-items:center}
+#bars button{min-width:36px;padding:0;min-height:32px}
+#kmute[aria-pressed=true]{background:var(--kick);border-color:var(--kick);color:#17120c}
+#bmute[aria-pressed=true],#fill[aria-pressed=true]{background:var(--bass);border-color:var(--bass);color:#08131b}
+.steps{display:flex;height:64px;gap:4px;user-select:none;touch-action:manipulation;position:relative}
+.beat{flex:1;display:flex;gap:3px}
+.cell{flex:1;border-radius:5px;background:var(--panel);position:relative;cursor:pointer;display:flex;align-items:flex-end}
+.cell:hover{background:var(--hover)}
+.cell.k{background:var(--kick);color:#17120c;font-weight:700;align-items:center;justify-content:center;cursor:default}
+.cell .n{width:100%;border-radius:5px;background:var(--bass)}
+.cell.rest::after{content:"";width:4px;height:4px;border-radius:2px;background:var(--ring);margin:auto}
+.cell .o{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:#08131b}
+.cell .o.pc{align-items:flex-end;padding-bottom:3px;font-size:10.5px;color:var(--ink)}
+#head{position:absolute;top:0;bottom:0;width:2px;background:var(--ink);pointer-events:none;display:none}
+#menu{position:fixed;z-index:9;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px;display:none;flex-direction:column;min-width:190px;box-shadow:0 8px 30px #0008}
+#menu button{border:0;text-align:left;min-height:36px}
+#menu small{color:var(--dim);padding:6px 10px 2px}
+#menu .pitch{display:grid;grid-template-columns:repeat(6,1fr);gap:3px;padding:2px 4px 4px}
+#menu .pitch button{padding:0;min-height:32px;text-align:center;font-size:13px;background:var(--bg)}
+#menu .pitch button[aria-pressed=true]{background:var(--bass);color:#08131b}
+#menu{max-height:calc(100vh - 16px);overflow-y:auto}
+#msg{color:var(--bad);font-size:14px;min-height:20px;margin-top:4px}
+</style>
+<div class="bar">
+  <div class="group" role="group" aria-label="Pattern"><button class="slot" aria-pressed="true">A</button><button class="slot">B</button><button class="slot">C</button><button class="slot">D</button></div>
+  <button id="dice" title="New choice of variations. The main pattern stays.">Dice</button>
+  <button id="fill" aria-pressed="false" title="Plays the turnaround bars while on.">Fill</button>
+  <div id="bars"></div>
+  <span class="sp"></span>
+  <button id="kmute" aria-pressed="false">Mute kick</button><button id="bmute" aria-pressed="false">Mute bass</button>
+</div>
+<div class="steps" id="steps" title="Click a step: full note, soft note, ghost, rest. Right-click or long-press for pitch, slide, chance, hold and beat grid."><div id="head"></div></div>
+<div id="msg" role="status"></div>
+<div id="menu" role="menu"></div>
+
+<style>
+.macros{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:4px 8px;margin:6px 0 10px;align-items:end}
+.macros .big{grid-column:span 2}
+.knob{display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 0;outline:none;border-radius:8px;touch-action:none;cursor:ns-resize}
+.knob:focus-visible{box-shadow:0 0 0 2px var(--bass)}
+.knob b{font-weight:500;font-size:13px;white-space:nowrap}
+.knob.lg b{font:700 17px "Inter Tight",Inter,sans-serif}
+.knob svg{width:64px;height:64px;display:block}
+.knob.lg svg{width:96px;height:96px}
+.knob span{color:var(--dim);font-size:13px;font-variant-numeric:tabular-nums}
+.tabs{display:flex;gap:6px;border-top:1px solid var(--line);padding-top:14px;flex-wrap:wrap}
+.tab[aria-selected=true]{background:var(--ink);color:var(--bg);font-weight:600}
+.tab.kick[aria-selected=true]{background:var(--kick);border-color:var(--kick);color:#17120c}
+.tab.bass[aria-selected=true]{background:var(--bass);border-color:var(--bass);color:#08131b}
+#fm{margin-top:12px}
+#algos{display:grid;grid-template-columns:repeat(auto-fit,minmax(72px,1fr));gap:6px}
+#algos button{padding:4px 0;min-height:0;display:flex;justify-content:center}
+#algos svg{width:68px;height:70px}
+#algos line{stroke:var(--dim);stroke-width:1.4}
+#algos rect{fill:var(--bg);stroke:var(--dim);stroke-width:1.2}
+#algos text{fill:var(--dim);font:700 9.5px Inter,system-ui,sans-serif;text-anchor:middle}
+#algos .car rect{fill:var(--dim)}
+#algos .car text{fill:var(--bg)}
+#algos [aria-checked=true]{border-color:var(--ac);background:var(--hover)}
+#algos [aria-checked=true] line,#algos [aria-checked=true] rect{stroke:var(--ac)}
+#algos [aria-checked=true] text{fill:var(--ink)}
+#algos [aria-checked=true] .car rect{fill:var(--ac)}
+#algos [aria-checked=true] .car text{fill:#17120c}
+#algos [aria-checked=true] .sel rect{stroke:var(--ink);stroke-width:2.2}
+#ops{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:6px;margin-top:8px}
+#ops button{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:50px;padding:4px 6px;line-height:1.25}
+#ops small{color:var(--dim);font-size:12.5px;white-space:nowrap}
+#ops small:empty{display:none}
+#ops [aria-selected=true]{background:var(--ac);border-color:var(--ac);color:#17120c}
+#ops [aria-selected=true] small{color:#17120c}
+#fmhint{color:var(--dim);font-size:14px;margin:8px 0 0}
+#fmhint:empty{display:none}
+.drawer{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:4px 8px;margin-top:10px}
+</style>
+<div class="macros" id="macros"></div>
+<div class="tabs" role="tablist"><button class="tab kick" role="tab" aria-selected="true">Kick</button><button class="tab kick" role="tab" aria-selected="false">Kick FM</button><button class="tab bass" role="tab" aria-selected="false">Bass</button><button class="tab bass" role="tab" aria-selected="false">Bass FM</button><button class="tab" role="tab" aria-selected="false">Sequence</button><button class="tab" role="tab" aria-selected="false">Motion</button><button class="tab kick" role="tab" aria-selected="false">Rumble</button><button class="tab" role="tab" aria-selected="false">Mix</button></div>
+<div id="fm" hidden>
+  <div id="algos" role="radiogroup" aria-label="Algorithm"></div>
+  <div id="ops" role="tablist" aria-label="Operators"></div>
+  <p id="fmhint" role="status"></p>
+</div>
+<div class="drawer" id="drawer" role="tabpanel"></div>
+
+<style>
+footer{margin-top:26px;border-top:1px solid var(--line);padding-top:14px;color:var(--dim);font-size:14px;max-width:760px}
+footer p{margin:0 0 6px}
+</style>
+<footer>
+  <p>Browser version of the Nightroot plug-in, running the same engine. Every preset matches the plug-in's output to within −138 dB.</p>
+  <p>Use headphones or speakers with real bass: laptop and phone speakers can't play the 40–50 Hz root. On iPhone, turn off silent mode. Drag knobs up and down; double-click one to reset it. Right-click (or long-press) a step to give it a pitch or a slide. On the FM tabs, filled operators are heard and outlined ones bend the operator below them.</p>
+</footer>
+</div>
+
+<script>
+/*ENGINE*/
+</script>
+<script>
+// Runs the engine one audio block at a time. Used inside the AudioWorklet, or on the page as a fallback.
+function NightrootRunner(NR, sr, maxBlock, post) {
+  const e = new NR.Engine(); e.prepare(sr, maxBlock);
+  const tr = new NR.Transport(); let live = NR.defaultLive(), knobs = [], bpm = 150, playing = false, acc = 0;
+  e.onFrame = f => post({ t: 'scope', k: f.k, b: f.b }, [f.k.buffer, f.b.buffer]);
+  return {
+    msg(m) {
+      if (m.t === 'patch') e.setPatch(m.patch);
+      else if (m.t === 'knobs') knobs = m.knobs;
+      else if (m.t === 'live') live = m.live;
+      else if (m.t === 'bpm') bpm = m.bpm;
+      else if (m.t === 'play') { tr.start(0, bpm); playing = true; }
+      else if (m.t === 'stop') { tr.stop(); playing = false; }
+    },
+    render(L, R, n) {
+      if (!e.patch) { L.fill(0); if (R) R.fill(0); return; }
+      for (let a = 0; a < n; a += maxBlock) {
+        const m = Math.min(maxBlock, n - a);
+        for (const kv of knobs) e.setKnob(kv[0], kv[1]);
+        e.process(tr.next(m, bpm, sr), live, L.subarray(a, a + m), R ? R.subarray(a, a + m) : null, m);
+      }
+      acc += n;
+      if (acc >= 2048) { acc = 0; const s = e.status; post({ t: 'status', step: playing ? s.step : -1, bar: s.bar, kickMs: s.kickMs, gapMs: s.gapMs, lossDb: s.lossDb }); }
+    }
+  };
+}
+</script>
+<script>
+const DATA = /*DATA*/;
+{
+const NR = NightrootEngine(DATA), P = NR.P, $ = id => document.getElementById(id);
+const dB = d => d <= -59.9 ? 0 : Math.pow(10, d * 0.05);
+// Knob table, as in plugin/Source/Knobs.h. t: preset value it lies over; null: a live control.
+const FMK = /*FMKNOBS*/;
+const K = [
+ ['macro_dark','Darkness',null,0,100,50,'%',0,'Removes light from kick and bass: tone, click, bass filter. Never touches the sub.'],
+ ['macro_depth','Depth',null,0,100,50,'%',0,'More sustained low end: longer bass body, fuller kick tail.'],
+ ['seq_into','Kick into bass',null,-100,100,0,'%',0,'Left: shorter kick, more air. Centre: kick ends just before the bass. Right: tail overlaps and becomes the first bass note.'],
+ ['bass_pluck','Pluck','mid_envOct',0,5,1.5,'oct',0,'How far the filter opens at each bass note.'],
+ ['bass_length','Bass length','amp_gate',.25,1,.72,'x',0,'Length of each bass note as a share of its step.'],
+ ['seq_roll','Roll',null,0,200,100,'%',0,'Accent between the soft first bass note and the rest. 0 is flat.'],
+ ['seq_vary','Vary','groove_variation',0,200,100,'%',0,'Chance of a small change at the end of 4, 8, 16 and 32 bars.'],
+ ['mix_density','Density','mix_densDb',0,8,1.5,'dB',0,'Soft clipping on kick and sub. Thicker, less punch.'],
+ ['kick_sweep','Sweep depth','kick_bodySt',7,36,26,'st',0,'Pitch drop of the kick body.'],
+ ['kick_speed','Sweep time','kick_bodyMs',5,45,16.8,'ms',1,'How fast the kick reaches its note. The phase lock trims this slightly.'],
+ ['kick_zap','Zap','kick_clickSt',0,72,36,'st',0,'Extra pitch height in the first milliseconds.'],
+ ['kick_click','Click','click_db',-36,-3,-15,'dB',0,'Level of the separate click layer.'],
+ ['kick_drive','Drive','kick_driveDb',0,24,10,'dB',0,'Harmonics in the kick body.'],
+ ['kick_tone','Tone','kick_toneHz',200,8000,700,'Hz',1,"Darkens the kick's harmonics."],
+ ['kick_hold','Hold','kick_hold',0,.8,.4,'x',0,'Share of the kick that stays at full level.'],
+ ['kick_fall','Tail fall','kick_fallDb',0,40,14,'dB',0,'How far the tail drops before it ends.'],
+ ['bass_cut','Cutoff','mid_cutHz',40,800,110,'Hz',1,'Resting filter cutoff of the bass mid layer.'],
+ ['bass_reso','Resonance','mid_reso',0,2.8,.6,'',0,'Filter resonance.'],
+ ['bass_decay','Filter decay','mid_decMs',8,400,38,'ms',1,'How fast the filter closes.'],
+ ['bass_sustain','Sustain','amp_sustain',0,1,.35,'x',0,'Level held after the first decay.'],
+ ['bass_hollow','Hollow','mid_hollow',0,1,.15,'x',0,'Saw to square.'],
+ ['bass_fm','Saw / FM','mid_pm',0,1,.25,'x',0,'Mix of plain saw and FM growl.'],
+ ['bass_index','Growl','mid_index',0,8,2.5,'',0,'FM depth.'],
+ ['bass_dirt','Dirt','mid_driveDb',0,30,12,'dB',0,'Drive on the bass mid layer only. The sub stays clean.'],
+ ['seq_swing','Swing','groove_swing',50,62,50,'%',0,'50 is straight. Only moves notes on odd sixteenths.'],
+ ['seq_drop','Dropouts','groove_dropouts',0,200,100,'%',0,'Chance that the kick skips beat 4 at the end of 16 or 32 bars.'],
+ ['seq_move','Movement','groove_movement',0,200,100,'%',0,'Chance that the last bass notes of a phrase leave the root.'],
+ ['seq_morph','Morph',null,0,100,30,'%',0,'Slow drift of the growl over several bars.'],
+ ['mix_sub','Sub level','sub_db',-12,3,-3.5,'dB',0,'Bass fundamental against the kick.'],
+ ['mix_mid','Mid level','mid_db',-36,0,-15,'dB',0,'Bass character layer against the sub.'],
+ ['mix_translate','Translate','sub_translateDb',-30,-9,-21,'dB',0,'Harmonics that let small speakers suggest the sub.'],
+ ['mix_width','Width','width',0,1,.35,'x',0,'Stereo on the bass mid only. Mono sum is unchanged.'],
+ ['mix_room','Room','room_db',-60,-6,-15,'dB',0,'Short dark room on the bass mid only. Far left is off.'],
+ ['mix_kick','Kick',null,-24,6,0,'dB',0,'Kick level.'],
+ ['mix_bass','Bass',null,-24,6,0,'dB',0,'Bass level.'],
+ ['mix_out','Output',null,-36,0,-6,'dB',0,'Output level.'],
+ ['mix_trim','Phase trim',null,-180,180,0,'deg',0,'Offset between kick tail and first bass note. Leave at 0 unless your ears disagree.'],
+ ['kick_attack','Attack','kick_attackMs',.1,12,.1,'ms',1,'Softens the start of the kick. Long attacks give a chesty kick with no click.'],
+ ['kick_dip','Body dip','kick_dipDb',0,18,0,'dB',0,'A dip after the transient: click, air, then tail.'],
+ ['kick_ghost','Quiet kick','kick_ghostDb',-24,-3,-9,'dB',0,'Level of quiet kicks (k in the pattern; right-click a kick to make it quiet).'],
+ ['bass_punch','Sub punch','sub_punch',0,1,0,'x',0,'Short sub under longer upper notes. The sub decays fast; the mid layer keeps its length.'],
+ ['seq_push2','Push 2','push_p2',-20,20,0,'%',0,'Moves the 2nd sixteenth of every beat earlier or later, as a share of a sixteenth.'],
+ ['seq_push3','Push 3','push_p3',-20,20,0,'%',0,'Moves the 3rd sixteenth of every beat.'],
+ ['seq_push4','Push 4','push_p4',-20,20,0,'%',0,'Moves the 4th sixteenth of every beat.'],
+ ['seq_handoff','Hand-off','seq_handoff',0,2,0,'',0,'Notes that play without sub, so the kick rings into them and ends at the first note with sub.',['Off','Soft notes','After kick']],
+ ['seq_moves','Moves','groove_moveMode',0,1,0,'',0,'Phrase end: notes leave the root at phrase ends. Answer: 2nd and 3rd notes of beats move by +1, −2 or an octave.',['Phrase end','Answer']],
+ ['seq_slide','Slide','mid_slideMs',5,150,20,'ms',1,'Time of slides into notes (right-click a step) and of octave glides.'],
+ ['sub_follow','Sub follows','sub_follow',0,12,5,'st',0,'Pitch moves up to this size also move the sub. Bigger ones play in the mid layer only, so the low end stays steady.'],
+ ['talk_depth','Talk','talk_depth',0,3,0,'oct',0,'A wobble of the bass filter and growl inside each note, in time with the beat.'],
+ ['talk_rate','Talk rate','talk_rate',0,4,2,'',0,'Speed of the wobble.',['1/8','1/8T','1/16','1/16T','1/32']],
+ ['motion_depth','Motion','motion_depth',0,1,0,'x',0,'A repeating brightness pattern that runs against the bar, so the line moves without changing notes.'],
+ ['motion_cycle','Cycle','motion_cycle',3,16,5,'steps',0,'Length of the Motion pattern in sixteenths. Odd numbers cross the bar.','int'],
+ ['morph_len','Morph length','morph_bars',4,128,8,'bars',1,'How many bars one slow Morph cycle takes.','int'],
+ ['echo_level','Echo','echo_db',-60,-6,-60,'dB',0,'Tempo-synced dub echo on the bass mid layer, kept to the stereo sides so the low end and mono sum never change. Far left is off.'],
+ ['echo_time','Echo time','echo_time',0,2,1,'',0,'Echo delay.',['1/8','3/16','1/4']],
+ ['echo_fb','Feedback','echo_fb',0,.85,.4,'x',0,'How many repeats.'],
+ ['echo_throw','Echo send','echo_throw',0,1,0,'',0,'Every note, or only the last note before each 4-bar phrase.',['Every note','Phrase ends']],
+ ['seq_cycle','Cycle','seq_cycle',0,30,0,'',0,'Loops the bass notes of the first N sixteenths of the pattern against the bar, while the kick stays put: 3, 5 or 7 against four. Notes that would land too close after a kick are skipped, so the kick never shortens.',['Off', ...Array.from({ length: 30 }, (_, i) => String(i + 3))]],
+ ['rum_level','Rumble','rumble_db',-60,-6,-60,'dB',0,'A low rumble made from the kick. It plays only in the gaps: silent under the kick and under every sub note. Far left is off.'],
+ ['rum_time','Length','rumble_ms',150,1200,600,'ms',1,'How long the rumble tail lasts.'],
+ ['rum_tone','Tone','rumble_lpHz',50,250,110,'Hz',1,'Low-pass on the rumble. Lower is deeper and softer.'],
+ ['rum_drive','Drive','rumble_driveDb',0,24,9,'dB',0,'Distortion on the rumble. More is denser and more constant.'],
+]
+ .concat(FMK).map(([id, name, t, lo, hi, def, unit, log, tip, steps]) => ({ id, name, t: t === null ? -1 : P[t], lo, hi, def, unit, log, tip, steps }));
+for (const k of K) if (/^[kb]fm_/.test(k.id)) k.full = (k.id[0] === 'k' ? 'Kick FM ' : 'Bass FM ') + (/^.fm_[a-d]_/.test(k.id) ? k.id[4].toUpperCase() + ' ' : '') + k.name.replace(/^FM /, '');
+const KB = Object.fromEntries(K.map(k => [k.id, k]));
+const FRONT = ['macro_dark','macro_depth','seq_into','bass_pluck','bass_length','seq_roll','seq_vary','mix_density'];
+const TABS = [['kick_sweep','kick_speed','kick_zap','kick_click','kick_drive','kick_tone','kick_hold','kick_fall','kick_attack','kick_dip','kick_ghost'],'kfm',['bass_cut','bass_reso','bass_decay','bass_sustain','bass_hollow','bass_fm','bass_index','bass_dirt','bass_punch'],'bfm',
+  ['seq_swing','seq_push2','seq_push3','seq_push4','seq_drop','seq_move','seq_moves','seq_handoff','seq_cycle','mix_trim'],['seq_slide','sub_follow','talk_depth','talk_rate','motion_depth','motion_cycle','seq_morph','morph_len'],
+  ['rum_level','rum_time','rum_tone','rum_drive'],['mix_kick','mix_bass','mix_sub','mix_mid','mix_translate','mix_width','mix_room','echo_level','echo_time','echo_fb','echo_throw','mix_out']];
+const TABCOL = ['kick', 'kick', 'bass', 'bass', 'ink', 'bass', 'kick', 'ink'];
+const OPK = ['wave','coarse','fine','fixed','hz','level','fb','phase','att','dec','sus','rel','loop','vel','sweep','lfo'];
+const FMPAGES = m => [['mix','tone','time','ftype','fcut','freso','fenv','fdec'], ...['a','b','c','d'].map(o => OPK.map(k => o + '_' + k)), ['lmode','lwave','lhz','lsync','lpitch','ldest','lamt', ...(m === 'bfm' ? ['pitch','ptime'] : [])]].map(p => p.map(k => m + '_' + k));
+// Operator positions (column, row from the bottom) for each routing; the wiring comes from the engine.
+const ALGOPOS = [[[1.5,0],[1.5,1],[1.5,2],[1.5,3]],[[1.5,0],[1.5,1],[1,2],[2,2]],[[1.5,0],[1,1],[2,1],[2,2]],[[1.5,0],[1,1],[2,1],[1.5,2]],[[1.5,0],[.5,1],[1.5,1],[2.5,1]],[[1,0],[2,0],[2,1],[2,2]],
+  [[.5,0],[2,0],[1.5,1],[2.5,1]],[[1,0],[1,1],[2,0],[2,1]],[[.5,0],[1.5,0],[2.5,0],[1.5,1]],[[.5,0],[1.5,0],[2.5,0],[2.5,1]],[[0,0],[1,0],[2,0],[3,0]]];
+const SLOT_HOMES = [["K.BB K.BB K.BB K.BB","KbBb KbBb KbBb KbbB","K.B. K.B. K.B. K.BB"],["KbB KbB KbB KbB","K.BB K.BB K.BB K.BB","KbBB Kb.B KbBB Kb.B"],
+  ["K.BB K.B- K.BB K.B-","K..B K.B- K..B K.B-","K.B- K... K.B- K..."],["K.BB K.BB K.BB K.BB","KbBB Kb.B KbBB K.BB","KbBB K.B. KbBB K.BB"],
+  ["K..B K..B K..B K..B","K.Bb K.Bb K.Bb K.Bb","K.B- ---- K.B- -.B."]];
+const SLOT_TURNS = ["K.BB K.BB K.BB K.B-|KbBB KbBB K.BB KbB-","KbBB KbBB KbB KbB|K.BB K.BB K.BB K...","K.B- K.B- K.B- K...","KbBB KbBB KbBB Kb[BBB]|KbBB KbBB KbBB KbB.","K.BB K.BB K.BB K..."];
+const NOTE = n => ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'][n % 12] + (Math.floor(n / 12) - 1);
+
+// ---------------- state ----------------
+const S = { preset: 0, knobs: {}, root: 30, slot: 0, fill: false, kmute: false, bmute: false, lock: true, mono: false, homes: [], turns: [], seed: 1, bpm: 150, tab: 0, fmPage: { kfm: 0, bfm: 0 } };
+let base = null, style = 0, row = 0, trimDb = 0, bar = 0;
+
+// ---------------- audio ----------------
+let ctx = null, node = null, send = () => {}, playing = false, starting = null, status = { step: -1 };
+function onMsg(m) {
+  if (m.t === 'status') { status = m; drawStatus(); drawHead(); }
+  else if (m.t === 'scope') { frame = m; drawScope(); }
+}
+async function startAudio() {
+  ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+  const src = NightrootEngine.toString() + '\n' + NightrootRunner.toString() + `
+class NightrootProc extends AudioWorkletProcessor {
+  constructor(o) { super(); const NR = NightrootEngine(o.processorOptions.D);
+    this.r = NightrootRunner(NR, sampleRate, 4096, (m, tr) => this.port.postMessage(m, tr || [])); this.port.onmessage = ev => this.r.msg(ev.data); }
+  process(i, o) { const out = o[0]; this.r.render(out[0], out[1] || null, out[0].length); return true; }
+}
+registerProcessor('nightroot', NightrootProc);`;
+  try {
+    const url = URL.createObjectURL(new Blob([src], { type: 'application/javascript' }));
+    await ctx.audioWorklet.addModule(url);
+    node = new AudioWorkletNode(ctx, 'nightroot', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2], processorOptions: { D: DATA } });
+    node.port.onmessage = ev => onMsg(ev.data);
+    send = (m, tr) => node.port.postMessage(m, tr || []);
+  } catch (err) {   // no AudioWorklet: run on the page instead
+    console.warn("AudioWorklet unavailable, running on the page:", err && err.message);
+    const r = NightrootRunner(NR, ctx.sampleRate, 4096, m => setTimeout(() => onMsg(m)));
+    node = ctx.createScriptProcessor(1024, 0, 2);
+    node.onaudioprocess = ev => r.render(ev.outputBuffer.getChannelData(0), ev.outputBuffer.getChannelData(1), ev.outputBuffer.length);
+    send = m => r.msg(m);
+  }
+  node.connect(ctx.destination);
+  publish(); sendKnobs(); sendLive(); send({ t: 'bpm', bpm: S.bpm });
+}
+async function togglePlay() {
+  try {
+    if (!ctx) { starting = starting || startAudio(); await starting; }
+    if (ctx.state !== 'running') await ctx.resume();
+  } catch (e) { $('status').textContent = 'This browser would not start audio.'; return; }
+  playing = !playing; send({ t: playing ? 'play' : 'stop' });
+  $('play').textContent = playing ? 'Stop' : 'Play'; $('play').classList.toggle('on', playing);
+  if (!playing) { status = { step: -1 }; drawStatus(); drawHead(); }
+}
+
+// ---------------- sound building ----------------
+function knobValues() {
+  const v = Float32Array.from(base);
+  for (const k of K) if (k.t >= 0) v[k.t] = S.knobs[k.id];
+  v[P.root] = S.root; return v;
+}
+function slots() { return [0, 1, 2, 3].map(i => ({ home: S.homes[i], turns: S.turns[i] })); }
+function publish() {
+  if (!send) return;
+  const patch = NR.finishPatch(NR.makePatch(base, style, row, slots(), S.seed));
+  patch.p = knobValues(); send({ t: 'patch', patch });
+}
+function sendKnobs() { const list = K.filter(k => k.t >= 0).map(k => [k.t, S.knobs[k.id]]); list.push([P.root, S.root]); send({ t: 'knobs', knobs: list }); }
+function sendLive() {
+  const q = id => S.knobs[id], l = NR.defaultLive();
+  Object.assign(l, { darkness: q('macro_dark') * .01, depth: q('macro_depth') * .01, intoBass: q('seq_into') * .01, roll: q('seq_roll') * .01, morph: q('seq_morph') * .01,
+    kickGain: dB(q('mix_kick')), bassGain: dB(q('mix_bass')), out: dB(q('mix_out')) * dB(trimDb), phaseTrim: q('mix_trim'), slot: S.slot, fill: S.fill,
+    kickMute: S.kmute, bassMute: S.bmute, lock: S.lock, mono: S.mono });
+  send({ t: 'live', live: l });
+}
+function loadPreset(i, keep) {
+  const d = DATA.presets[i]; S.preset = i; S.presetName = d.name; base = d.v; style = d.style; row = d.row; trimDb = d.trimDb;
+  if (!keep) {
+    for (const k of K) { if (k.t >= 0) S.knobs[k.id] = base[k.t]; else if (!/^mix_(kick|bass|out)$/.test(k.id) || S.knobs[k.id] === undefined) S.knobs[k.id] = k.def; }
+    S.root = base[P.root]; S.slot = 0; S.seed = 1; S.bpm = Math.round(base[P.tempo_bpm]);
+    S.homes = [d.home, ...SLOT_HOMES[style]]; S.turns = [d.turns, SLOT_TURNS[style], SLOT_TURNS[style], SLOT_TURNS[style]];
+  }
+  bar = 0; refreshAll(); publish(); sendKnobs(); sendLive(); send({ t: 'bpm', bpm: S.bpm });
+}
+
+// ---------------- knobs ----------------
+const skew = k => k.log ? Math.log(0.5) / Math.log((Math.sqrt(k.lo * k.hi) - k.lo) / (k.hi - k.lo)) : 1;
+const toN = (k, v) => Math.pow(Math.min(1, Math.max(0, (v - k.lo) / (k.hi - k.lo))), skew(k));
+const fromN = (k, n) => k.lo + (k.hi - k.lo) * Math.pow(Math.min(1, Math.max(0, n)), 1 / skew(k));
+function fmt(k, v) {
+  if (Array.isArray(k.steps)) return k.steps[Math.round(v)];
+  if (k.steps === 'int') return Math.round(v) + ' ' + k.unit;
+  if (k.lo <= -60 && v < -59) return 'off';
+  if (k.unit === 'x') return Math.round(v * 100) + ' %';
+  const r = k.hi - k.lo, dp = r <= 10 ? 2 : r <= 80 ? 1 : 0;
+  return v.toFixed(dp) + (k.unit ? ' ' + k.unit : '');
+}
+const A0 = 0.75 * Math.PI, A1 = 2.25 * Math.PI;
+const pt = (r, a) => [50 + r * Math.cos(a), 50 + r * Math.sin(a)];
+const arc = (r, a, b) => { const [x0, y0] = pt(r, a), [x1, y1] = pt(r, b); return `M${x0.toFixed(2)} ${y0.toFixed(2)}A${r} ${r} 0 ${b - a > Math.PI ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`; };
+const knobEls = {};
+function makeKnob(id, big, color) {
+  const k = KB[id], el = document.createElement('div');
+  el.className = 'knob' + (big ? ' lg' : ''); if (big) el.parentClass = 'big';
+  el.tabIndex = 0; el.setAttribute('role', 'slider'); el.setAttribute('aria-label', k.full || k.name); el.title = k.tip;
+  el.innerHTML = `<b>${k.name}</b><svg viewBox="0 0 100 100" aria-hidden="true"><path d="${arc(40, A0, A1)}" stroke="var(--ring)" stroke-width="7" fill="none" stroke-linecap="round"/><path class="v" stroke="${color}" stroke-width="7" fill="none" stroke-linecap="round"/><circle cx="50" cy="50" r="28" fill="#1f2128"/><line class="p" x1="50" y1="50" x2="50" y2="26" stroke="var(--ink)" stroke-width="4.5" stroke-linecap="round"/></svg><span></span>`;
+  const set = (v, user) => { v = Math.min(k.hi, Math.max(k.lo, v)); if (k.steps) v = Math.round(v); if (v === S.knobs[id] && user) return; S.knobs[id] = v; paintKnob(id); if (user) changed(k); };
+  let y0 = 0, n0 = 0, drag = false;
+  el.addEventListener('pointerdown', e => { if (e.button !== 0) return; drag = true; y0 = e.clientY; n0 = toN(k, S.knobs[id]); el.setPointerCapture(e.pointerId); el.focus(); e.preventDefault(); });
+  el.addEventListener('pointermove', e => { if (drag) set(fromN(k, n0 + (y0 - e.clientY) / (e.shiftKey ? 1200 : k.steps ? 160 : 220)), true); });
+  el.addEventListener('pointerup', e => { if (drag && Math.abs(e.clientY - y0) < 3 && Array.isArray(k.steps) && k.steps.length === 2) set(1 - Math.round(S.knobs[id]), true); drag = false; }); el.addEventListener('pointercancel', () => drag = false);
+  el.addEventListener('wheel', e => { e.preventDefault(); if (k.steps) set(S.knobs[id] - Math.sign(e.deltaY), true); else set(fromN(k, toN(k, S.knobs[id]) - Math.sign(e.deltaY) * (e.shiftKey ? .004 : .02)), true); }, { passive: false });
+  el.addEventListener('dblclick', () => { if (Array.isArray(k.steps) && k.steps.length === 2) return; set(k.t >= 0 ? base[k.t] : k.def, true); });
+  el.addEventListener('keydown', e => {
+    let d = { ArrowUp: .01, ArrowRight: .01, ArrowDown: -.01, ArrowLeft: -.01, PageUp: .1, PageDown: -.1 }[e.key];
+    if (d && k.steps) { e.preventDefault(); set(S.knobs[id] + Math.sign(d) * (Math.abs(d) > .05 ? 4 : 1), true); return; }
+    if (d) { e.preventDefault(); set(fromN(k, toN(k, S.knobs[id]) + d), true); }
+    else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); set(e.key === 'Home' ? k.lo : k.hi, true); }
+  });
+  knobEls[id] = el; paintKnob(id); return el;
+}
+function paintKnob(id) {
+  const k = KB[id], el = knobEls[id]; if (!el) return;
+  const v = S.knobs[id], n = toN(k, v), a = A0 + n * (A1 - A0), bi = k.lo < 0 && k.hi > 0 && Math.abs(k.lo + k.hi) < 1e-6, from = bi ? (A0 + A1) / 2 : A0;
+  el.querySelector('.v').setAttribute('d', Math.abs(a - from) < 1e-3 ? '' : arc(40, Math.min(from, a), Math.max(from, a)));
+  const [x, y] = pt(24, a), [x0, y0] = pt(11, a), l = el.querySelector('.p');
+  l.setAttribute('x1', x0); l.setAttribute('y1', y0); l.setAttribute('x2', x); l.setAttribute('y2', y);
+  el.querySelector('span').textContent = fmt(k, v);
+  el.setAttribute('aria-valuemin', k.lo); el.setAttribute('aria-valuemax', k.hi); el.setAttribute('aria-valuenow', v.toFixed(3)); el.setAttribute('aria-valuetext', fmt(k, v));
+}
+function changed(k) { if (k.t >= 0) sendKnobs(); else sendLive(); if (k.full) paintFm(); }
+function buildKnobs() {
+  const m = $('macros'); m.innerHTML = '';
+  FRONT.forEach((id, i) => { const el = makeKnob(id, i < 2, 'var(--ink)'); if (i < 2) el.classList.add('big'); m.appendChild(el); });
+  showTab(S.tab);
+}
+function showTab(t) {
+  S.tab = t; document.querySelectorAll('.tab').forEach((b, i) => b.setAttribute('aria-selected', i === t));
+  const d = $('drawer'), m = TABS[t], c = `var(--${TABCOL[t]})`; for (const id in knobEls) if (!FRONT.includes(id)) delete knobEls[id];
+  d.innerHTML = ''; $('fm').hidden = typeof m !== 'string';
+  if (typeof m !== 'string') { for (const id of m) d.appendChild(makeKnob(id, false, c)); return; }
+  $('fm').style.setProperty('--ac', c);
+  $('algos').innerHTML = ALGOPOS.map((pos, a) => {
+    const [mod, car] = NR.ALGO[a], at = i => [32 + (pos[i][0] - 1.5) * 14.5, 56 - pos[i][1] * 15.5]; let g = '';
+    for (let i = 0; i < 4; ++i) for (let j = 0; j < 4; ++j) if (mod[i] >> j & 1) { const [x0, y0] = at(j), [x1, y1] = at(i); g += `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}"/>`; }
+    for (let i = 0; i < 4; ++i) { const [x, y] = at(i); g += `<g class="${car >> i & 1 ? 'car' : ''}" data-op="${i}"><rect x="${x - 6}" y="${y - 6}" width="12" height="12" rx="2.5"/><text x="${x}" y="${y + 3.4}">${'ABCD'[i]}</text></g>`; }
+    return `<button role="radio" data-a="${a}" aria-label="Algorithm ${a + 1}"><svg viewBox="0 0 64 66" aria-hidden="true">${g}</svg></button>`; }).join('');
+  $('algos').querySelectorAll('button').forEach(b => b.onclick = () => { S.knobs[m + '_algo'] = +b.dataset.a; sendKnobs(); paintFm(); });
+  const pages = FMPAGES(m), names = ['Main', 'A', 'B', 'C', 'D', m === 'bfm' ? 'LFO, pitch' : 'LFO'];
+  $('ops').innerHTML = names.map((n, i) => `<button role="tab" data-p="${i}"><b>${n}</b><small></small></button>`).join('');
+  $('ops').querySelectorAll('button').forEach(b => b.onclick = () => { S.fmPage[m] = +b.dataset.p; showTab(t); $('ops').children[+b.dataset.p].focus(); });
+  for (const id of pages[S.fmPage[m]]) d.appendChild(makeKnob(id, false, c));
+  paintFm();
+}
+// Everything on an FM tab that depends on values: chosen routing, operator summaries, dimmed knobs, the hint.
+function paintFm() {
+  const m = TABS[S.tab]; if (typeof m !== 'string') return;
+  const q = id => S.knobs[m + '_' + id], a = Math.round(q('algo')), pg = S.fmPage[m];
+  $('algos').querySelectorAll('button').forEach((b, i) => { b.setAttribute('aria-checked', i === a); b.querySelectorAll('g').forEach((g, o) => g.classList.toggle('sel', i === a && o === pg - 1)); });
+  [...$('ops').children].forEach((b, i) => { b.setAttribute('aria-selected', i === pg); if (i < 1 || i > 4) return;
+    const o = 'abcd'[i - 1], off = q(o + '_level') < -59, co = Math.round(q(o + '_coarse')), ratio = (co || .5) + q(o + '_fine') / 1000;
+    b.classList.toggle('off', off); b.querySelector('small').textContent = off ? 'off' : (NR.ALGO[a][1] >> (i - 1) & 1 ? 'heard' : 'bends') + ' · ' + (q(o + '_fixed') > .5 ? Math.round(q(o + '_hz')) + ' Hz' : '×' + +ratio.toFixed(3)); });
+  const dim = (id, x) => { const el = knobEls[m + '_' + id]; if (el) el.style.opacity = x ? .4 : 1; };
+  if (pg >= 1 && pg <= 4) { const o = 'abcd'[pg - 1], fx = q(o + '_fixed') > .5; dim(o + '_coarse', fx); dim(o + '_fine', fx); dim(o + '_hz', !fx); }
+  const tempo = q('lmode') > 1.5; dim('lhz', tempo); dim('lsync', !tempo);
+  $('fmhint').textContent = q('mix') <= 0 ? 'FM amount is at 0, so the operators are silent. Turn it up on the Main page.' : '';
+}
+
+// ---------------- steps ----------------
+const bars = () => S.homes[S.slot].split('|');
+// A beat as tokens: one per slot, each with its {pitch} modifier.
+function tok(beat) { const t = { mix: beat.includes('['), toks: [] }; for (let i = 0; i < beat.length; ++i) { const c = beat[i]; if (c === '[' || c === ']') continue; if (c === '{') { const j = beat.indexOf('}', i); t.toks[t.toks.length - 1].m = beat.slice(i + 1, j); i = j; continue; } t.toks.push({ c, m: '' }); } return t; }
+function untok(t) { const s = t.toks.map(x => x.c + (x.m ? '{' + x.m + '}' : '')); return t.mix ? s.slice(0, 2).join('') + '[' + s.slice(2).join('') + ']' : s.join(''); }
+const beatsOf = bs => { const out = []; let cur = '', d = 0; for (const c of bs + ' ') { if (c === '{') ++d; if (c === '}') --d; if (c === ' ' && !d) { if (cur) out.push(cur); cur = ''; } else cur += c; } return out; };
+function cells() {
+  const bs = bars(), out = [];
+  beatsOf(bs[Math.min(bar, bs.length - 1)]).forEach((raw, b) => { const t = tok(raw); t.toks.forEach((x, i) => out.push({ beat: b, idx: i, c: x.c, m: x.m, w: t.mix ? (i < 2 ? 1 / 4 : 1 / 6) : 1 / t.toks.length })); });
+  return out;
+}
+function setPattern(text) {
+  if (!NR.parseBars(text) || !NR.parseBars(text).length) { flash("That change doesn't make a valid pattern: a hold needs a note before it, with no kick or rest in between."); return false; }
+  S.homes[S.slot] = text; publish(); drawSteps(); return true;
+}
+function edit(c, fn) {
+  const bs = bars(), bi = Math.min(bar, bs.length - 1), beats = beatsOf(bs[bi]), t = tok(beats[c.beat]);
+  fn(t.toks, c.idx); beats[c.beat] = untok(t); bs[bi] = beats.join(' '); setPattern(bs.join('|'));
+}
+const NOTEC = 'bBg^';
+function put(c, ch) {
+  edit(c, (x, i) => { x[i].c = ch; if (NOTEC.indexOf(ch) < 0) x[i].m = ''; if (ch === '.' || ch === 'K' || ch === 'k') for (let j = i + 1; j < x.length && x[j].c === '-'; ++j) x[j].c = '.'; });
+}
+// A step's modifier: ~ slide, +n pitch, ?n chance (percent of bars it plays in)
+const modOf = m => { const q = (m || '').indexOf('?'), p = q < 0 ? (m || '') : m.slice(0, q); return { slide: p[0] === '~', semis: parseInt(p.replace('~', '') || '0', 10), chance: q < 0 ? 100 : parseInt(m.slice(q + 1), 10) }; };
+const modText = o => (o.slide ? '~' : '') + (o.semis ? (o.semis > 0 ? '+' : '') + o.semis : '') + (o.chance < 100 ? '?' + o.chance : '');
+function setMod(c, o) { edit(c, (x, i) => { if (NOTEC.indexOf(x[i].c) < 0) x[i].c = 'B'; x[i].m = modText(o); }); }
+function setPitch(c, semis, slide) { setMod(c, Object.assign(modOf(c.m), { semis, slide })); }
+function setBeat(c, grid) { const bs = bars(), bi = Math.min(bar, bs.length - 1), beats = beatsOf(bs[bi]); beats[c.beat] = grid; bs[bi] = beats.join(' '); setPattern(bs.join('|')); }
+function drawSteps() {
+  const st = $('steps'), cs = cells(); st.querySelectorAll('.beat').forEach(b => b.remove());
+  const beats = [0, 1, 2, 3].map(() => { const b = document.createElement('div'); b.className = 'beat'; st.insertBefore(b, $('head')); return b; });
+  cs.forEach(c => {
+    const el = document.createElement('div'); el.className = 'cell'; el.style.flex = c.w;
+    if (c.c === 'K' || c.c === 'k') { el.classList.add('k'); el.textContent = 'K'; if (c.c === 'k') { el.style.opacity = .55; el.textContent = 'k'; } }
+    else if (c.c === '.') el.classList.add('rest');
+    else { const lv = c.c === 'g' ? .28 : c.c === 'b' ? .62 : 1, held = c.c === '-', n = document.createElement('div'); n.className = 'n';
+      n.style.height = (held ? 22 : 25 + 70 * lv) + '%'; n.style.opacity = held ? .5 : .45 + .55 * lv; el.appendChild(n);
+      if (c.c === '^') el.insertAdjacentHTML('beforeend', '<span class="o">+12</span>');
+      if (c.m) { const md = modOf(c.m), pt = (md.slide ? '~' : '') + (md.semis ? (md.semis > 0 ? '+' : '−') + Math.abs(md.semis) : ''); if (pt) { const o = document.createElement('span'); o.className = 'o'; o.textContent = pt; el.appendChild(o); }
+        if (md.chance < 100) { const o = document.createElement('span'); o.className = 'o pc'; o.textContent = md.chance + '%'; el.appendChild(o); n.style.opacity = (held ? .5 : .45 + .55 * lv) * (.4 + .6 * md.chance / 100); } } }
+    const name = { K: 'kick', k: 'quiet kick', '.': 'rest', B: 'full note', b: 'soft note', g: 'ghost note', '-': 'held', '^': 'octave glide' }[c.c];
+    { const md = modOf(c.m); el.title = `Beat ${c.beat + 1}: ${name}${md.semis || md.slide ? (md.slide ? ', slides to ' : ', pitch ') + (md.semis > 0 ? '+' : '') + md.semis : ''}${md.chance < 100 ? `, plays in ${md.chance}% of bars` : ''}`; }
+    el.addEventListener('click', () => { if (c.c !== 'K' && c.c !== 'k') put(c, c.c === '.' ? 'B' : c.c === 'B' ? 'b' : c.c === 'b' ? 'g' : '.'); });
+    el.addEventListener('contextmenu', e => { e.preventDefault(); openMenu(c, e.clientX, e.clientY); });
+    let t = 0; el.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') t = setTimeout(() => openMenu(c, e.clientX, e.clientY), 480); });
+    el.addEventListener('pointerup', () => clearTimeout(t)); el.addEventListener('pointerleave', () => clearTimeout(t));
+    beats[c.beat].appendChild(el);
+  });
+  const n = bars().length, bb = $('bars'); bb.innerHTML = '';
+  if (n > 1) { bb.insertAdjacentHTML('beforeend', '<span>Bar</span>'); for (let i = 0; i < n; ++i) { const b = document.createElement('button'); b.textContent = i + 1; b.setAttribute('aria-pressed', i === bar); b.onclick = () => { bar = i; drawSteps(); }; bb.appendChild(b); } }
+}
+function openMenu(c, x, y) {
+  const m = $('menu'), k = c.c === 'K' || c.c === 'k', note = NOTEC.indexOf(c.c) >= 0, add = (label, fn, cls) => { const b = document.createElement('button'); b.textContent = label; if (cls) b.className = cls; b.onclick = () => { closeMenu(); fn(); }; m.appendChild(b); return b; };
+  m.innerHTML = '';
+  if (k) add(c.c === 'K' ? 'Make it a quiet kick' : 'Make it a full kick', () => put(c, c.c === 'K' ? 'k' : 'K'));
+  else {
+    [['Full note', 'B'], ['Soft note', 'b'], ['Ghost note', 'g'], ['Octave glide', '^'], ['Hold previous note', '-'], ['Rest', '.']].forEach(([label, ch]) => { if (ch === '-' && c.idx === 0 && c.beat === 0) return; add(label, () => put(c, ch)); });
+    const md = modOf(c.m), slide = md.slide, semis = md.semis;
+    m.insertAdjacentHTML('beforeend', '<small>Pitch (semitones)</small>');
+    const g = document.createElement('div'); g.className = 'pitch'; m.appendChild(g);
+    [-12, -7, -5, -2, -1, 0, 1, 3, 5, 7, 10, 12].forEach(v => { const b = document.createElement('button'); b.textContent = v > 0 ? '+' + v : v === 0 ? 'Root' : '−' + -v; b.setAttribute('aria-pressed', note && v === semis); b.onclick = () => { closeMenu(); setPitch(c, v, slide); }; g.appendChild(b); });
+    add(slide ? 'Stop sliding into this note' : 'Slide into this note', () => setPitch(c, semis, !slide));
+    m.insertAdjacentHTML('beforeend', '<small>Plays</small>');
+    const pc = document.createElement('div'); pc.className = 'pitch'; m.appendChild(pc);
+    [[100, 'Always'], [75, '75%'], [50, '50%'], [25, '25%']].forEach(([v, label]) => { const b = document.createElement('button'); b.textContent = label; b.title = v < 100 ? `Plays in ${v}% of bars, the same bars every time` : 'Plays every bar'; b.setAttribute('aria-pressed', note && md.chance === v); b.onclick = () => { closeMenu(); setMod(c, Object.assign(modOf(c.m), { chance: v })); }; pc.appendChild(b); });
+  }
+  m.insertAdjacentHTML('beforeend', `<small>Beat ${c.beat + 1}</small>`);
+  [['Sixteenths', 'KbBB'], ['Triplets', 'KbB'], ['Thirty-seconds', 'K.bbbbbb'], ['Kick only', 'K...']].forEach(([label, gr]) => add(label, () => setBeat(c, gr)));
+  m.style.display = 'flex'; const r = m.getBoundingClientRect();
+  m.style.left = Math.max(8, Math.min(x, innerWidth - r.width - 8)) + 'px'; m.style.top = Math.max(8, Math.min(y, innerHeight - r.height - 8)) + 'px'; m.querySelector('button').focus();
+}
+function closeMenu() { $('menu').style.display = 'none'; }
+addEventListener('pointerdown', e => { if (!$('menu').contains(e.target)) closeMenu(); });
+addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); });
+let flashT = 0; function flash(t) { $('msg').textContent = t; clearTimeout(flashT); flashT = setTimeout(() => $('msg').textContent = '', 3500); }
+function drawHead() {
+  const h = $('head'); if (status.step < 0) { h.style.display = 'none'; return; }
+  const n = bars().length, b = ((status.bar % n) + n) % n; if (b !== bar && n > 1) { bar = b; drawSteps(); }
+  h.style.display = 'block'; h.style.left = (status.step / 16 * 100) + '%';
+}
+
+// ---------------- scope and status ----------------
+let frame = null;
+function drawScope() {
+  const cv = $('scope'), r = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== Math.round(W * r)) { cv.width = Math.round(W * r); cv.height = Math.round(H * r); }
+  const g = cv.getContext('2d'); g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, W, H);
+  const x0 = 14, x1 = W - 14, top = 40, bot = H - 12, mid = (top + bot) / 2, h = (bot - top) / 2;
+  g.strokeStyle = '#2a2d35'; g.lineWidth = 1; g.beginPath();
+  for (let i = 0; i <= 4; ++i) { const x = Math.round(x0 + (x1 - x0) * i / 4) + .5; g.moveTo(x, top); g.lineTo(x, bot); }
+  g.moveTo(x0, Math.round(mid) + .5); g.lineTo(x1, Math.round(mid) + .5); g.stroke();
+  if (!frame) return;
+  const shape = a => { const n = a.length / 2, sx = (x1 - x0) / n, Y = v => mid - Math.max(-1, Math.min(1, v * .9)) * h; g.beginPath(); g.moveTo(x0, Y(a[1]));
+    for (let i = 1; i < n; ++i) g.lineTo(x0 + sx * i, Y(a[2 * i + 1])); for (let i = n; --i >= 0;) g.lineTo(x0 + sx * i, Y(a[2 * i])); g.closePath(); };
+  shape(frame.k); g.fillStyle = 'rgba(242,166,90,.85)'; g.fill();
+  shape(frame.b); g.fillStyle = 'rgba(91,184,240,.28)'; g.fill(); g.strokeStyle = '#5bb8f0'; g.lineWidth = 1.3; g.stroke();
+}
+new ResizeObserver(drawScope).observe($('scope'));
+function drawStatus() {
+  const el = $('status'), s = status; let t, bad = false;
+  if (!playing) t = 'Press Play to hear it';
+  else if (S.kmute) t = 'Kick muted'; else if (S.bmute) t = 'Bass muted';
+  else if (s.step < 0 || s.kickMs === undefined) t = 'Starting';
+  else if (s.gapMs > 900) t = `Kick ${s.kickMs.toFixed(0)} ms, no bass after it in this bar`;
+  else if (s.gapMs >= -.5) t = `Clean: kick ends ${Math.max(0, s.gapMs).toFixed(0)} ms before the bass`;
+  else if (s.lossDb > -.7) t = `Overlap, aligned: ${s.lossDb.toFixed(1)} dB`;
+  else { bad = s.lossDb <= -2; t = (s.lossDb > -2 ? 'Overlap, some loss: ' : 'Cancelling: ') + s.lossDb.toFixed(1) + ' dB. Turn Phase lock on.'; }
+  el.textContent = t; el.classList.toggle('bad', bad);
+}
+
+// ---------------- header and buttons ----------------
+function refreshAll() {
+  $('preset').value = S.preset; $('root').value = S.root; $('bpm').value = S.bpm;
+  const pr = (id, v) => $(id).setAttribute('aria-pressed', v);
+  pr('lock', S.lock); pr('mono', S.mono); pr('fill', S.fill); pr('kmute', S.kmute); pr('bmute', S.bmute);
+  document.querySelectorAll('.slot').forEach((b, i) => b.setAttribute('aria-pressed', i === S.slot));
+  for (const id in knobEls) paintKnob(id);
+  paintFm();
+  drawSteps(); drawStatus();
+}
+{ let html = '', st = -1; DATA.presets.forEach((p, i) => { if (p.style !== st) { if (st >= 0) html += '</optgroup>'; st = p.style; html += `<optgroup label="${DATA.styleNames[st]}">`; } html += `<option value="${i}">${p.name}</option>`; }); $('preset').innerHTML = html + '</optgroup>'; }
+$('root').innerHTML = Array.from({ length: 11 }, (_, i) => 26 + i).map(n => `<option value="${n}">${NOTE(n)}  ${(440 * Math.pow(2, (n - 69) / 12)).toFixed(1)} Hz</option>`).join('');
+$('play').onclick = togglePlay;
+$('preset').onchange = () => loadPreset(+$('preset').value);
+$('prev').onclick = () => loadPreset((S.preset + DATA.presets.length - 1) % DATA.presets.length);
+$('next').onclick = () => loadPreset((S.preset + 1) % DATA.presets.length);
+$('root').onchange = () => { S.root = +$('root').value; sendKnobs(); };
+$('bpm').onchange = () => { const v = Math.round(+$('bpm').value); S.bpm = Math.min(220, Math.max(70, isFinite(v) ? v : 150)); $('bpm').value = S.bpm; send({ t: 'bpm', bpm: S.bpm }); };
+$('dice').onclick = () => { S.seed = NR.nextSeed(S.seed); publish(); flash(''); };
+const tog = (id, key) => $(id).onclick = () => { S[key] = !S[key]; refreshAll(); sendLive(); };
+tog('lock', 'lock'); tog('mono', 'mono'); tog('fill', 'fill'); tog('kmute', 'kmute'); tog('bmute', 'bmute');
+document.querySelectorAll('.slot').forEach((b, i) => b.onclick = () => { S.slot = i; bar = 0; refreshAll(); sendLive(); });
+document.querySelectorAll('.tab').forEach((b, i) => b.onclick = () => showTab(i));
+addEventListener('keydown', e => { if (e.code === 'Space' && !/INPUT|SELECT|TEXTAREA|BUTTON/.test(e.target.tagName) && e.target.getAttribute('role') !== 'slider') { e.preventDefault(); togglePlay(); } });
+
+// ---------------- start, and keep state across page updates ----------------
+const hot = window.claude && window.claude.hot;
+function boot(saved) {
+  if (saved && saved.knobs) {
+    const i = DATA.presets.findIndex(p => p.name === saved.presetName);
+    if (i >= 0) { Object.assign(S, saved); S.preset = i; if (!S.fmPage) S.fmPage = { kfm: 0, bfm: 0 }; if (!(S.tab < TABS.length)) S.tab = 0; for (const k of K) if (typeof S.knobs[k.id] !== 'number') S.knobs[k.id] = k.t >= 0 ? DATA.presets[i].v[k.t] : k.def; loadPreset(i, true); }
+    else loadPreset(0);
+  }
+  else loadPreset(0);
+  buildKnobs(); refreshAll();
+  if (hot) hot.snapshot(() => JSON.parse(JSON.stringify(S)));
+}
+hot && hot.ready ? hot.ready(boot) : boot(hot && hot.data);
+}
+</script>
+</body>
+</html>

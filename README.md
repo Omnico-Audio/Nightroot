@@ -1,0 +1,31 @@
+# Nightroot 0.4
+
+A kick and bass groove instrument for dark psytrance and hypnotic 4/4 techno. It makes nothing else.
+
+## Build it on a Mac
+1. Install Xcode (App Store) and open it once. Install CMake (cmake.org, or `brew install cmake`).
+2. Double-click `build-mac.command`. If macOS refuses, open Terminal, type `bash `, drag the file in and press Return.
+3. Rescan plug-ins in your DAW. Nightroot appears as an instrument (VST3 and AU).
+
+The first build downloads JUCE 9.0.7 from GitHub and takes several minutes.
+No Mac at hand: push this folder to a GitHub repository and run the "macOS plugin" action.
+
+**Status:** built and tested on Linux. The Mac build has not been run yet.
+
+## Use it
+- Load it on an instrument track and press play. It follows the DAW's tempo and position; no MIDI is needed. **Preview** plays while the DAW is stopped. If a DAW stays silent, put an empty MIDI clip on the track.
+- **Darkness** removes light and never touches the sub. **Depth** adds sustained low end.
+- **Kick into bass**: left shortens the kick, centre stops it just before the bass, right lets the tail become the first bass note.
+- Click steps: full, soft, ghost, rest. Right-click: pitch, slide, chance (Plays), octave, hold, triplets, thirty-seconds. Holds can cross a beat line.
+- **Cycle** (Sequence tab) loops the bass notes of the first N sixteenths against the bar, for 3, 5 or 7 against four. The kick never shortens for it.
+- **Rumble** (its own tab) adds a low rumble made from the kick, only in the gaps between kick and sub.
+- **Kick FM** and **Bass FM** (own tabs): four operators each, eleven routings, for the kick body and the bass mid layer. **FM amount** fades them in. Filled operators are heard; the others bend the one they point to. Every operator has its own wave, tuning (Coarse, Fine or Fixed in Hz), level, feedback, phase, envelope with loop, and accent response. Each tab also has a filter and an LFO; the bass has a pitch envelope.
+- **A B C D** are four patterns. Automate Pattern, Fill, Mute kick and Mute bass to arrange a track. Pattern and preset changes wait for the bar line.
+- **Drag MIDI** gives 8 bars of kick and bass, variations included.
+- Output is -6 dB by default, and kick plus bass are already dense. Compress and limit with care.
+
+## Tests
+`cmake -S . -B build -DJUCE_DIR=/path/to/JUCE && cmake --build build && ctest --test-dir build`
+
+## Licence
+JUCE is either AGPLv3 (publish your source if you distribute the plug-in) or commercial. Building it for yourself needs neither decision. See juce.com before you distribute it.
