@@ -1,4 +1,4 @@
-# Nightroot 0.4
+# Nightroot 0.5
 
 A kick and bass groove instrument for dark psytrance and hypnotic 4/4 techno. It makes nothing else.
 
@@ -22,6 +22,8 @@ No Mac at hand: push this folder to a GitHub repository and run the "macOS plugi
 - **Cycle** (Sequence tab) loops the bass notes of the first N sixteenths against the bar, for 3, 5 or 7 against four. The kick never shortens for it.
 - **Rumble** (its own tab) adds a low rumble made from the kick, only in the gaps between kick and sub.
 - **Kick FM** and **Bass FM** (own tabs): four operators each, eleven routings, for the kick body and the bass mid layer. **FM amount** fades them in. Filled operators are heard; the others bend the one they point to. Every operator has its own wave, tuning (Coarse, Fine or Fixed in Hz), level, feedback, phase, envelope with loop, and accent response. Each tab also has a filter and an LFO; the bass has a pitch envelope.
+- The **Kick** and **Bass** tabs have four sections each: Sound, **Filter** (low, high, band, notch, with its own ADSR), **Amp** (ADSR) and **Pitch** (Start, Attack, Peak, Decay, Sustain, Release, End). All are off at first, so presets sound as before. Knobs that a section replaces are dimmed. The kick still ends before the bass and still meets it in phase. The clean sub is never filtered; two **Sub follows** knobs decide whether it takes the bass amp and pitch envelopes.
+- **Separate outputs:** besides the main output there are stereo outputs named **Kick** (with the rumble) and **Bass** (with room and echo). They are off until you switch them on in the DAW. The main output keeps the full mix; **Split outputs** (Mix tab) removes each part from it once that part's own output is on.
 - **A B C D** are four patterns. Automate Pattern, Fill, Mute kick and Mute bass to arrange a track. Pattern and preset changes wait for the bar line.
 - **Drag MIDI** gives 8 bars of kick and bass, variations included.
 - Output is -6 dB by default, and kick plus bass are already dense. Compress and limit with care.

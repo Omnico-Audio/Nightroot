@@ -70,8 +70,8 @@ inline const Knob kKnobs[] = {
 };
 constexpr int kNumKnobs = (int) (sizeof (kKnobs) / sizeof (kKnobs[0]));
 inline int knobIndex (const char* id) { for (int i = 0; i < kNumKnobs; ++i) if (std::strcmp (kKnobs[i].id, id) == 0) return i; return -1; }
-enum Choice { cRoot, cSlot, cFill, cKickMute, cBassMute, cPreview, cLock, cMono, kNumChoices };
-inline const char* kChoiceIds[] { "root", "seq_slot", "seq_fill", "kick_mute", "bass_mute", "preview", "phase_lock", "mono" };
+enum Choice { cRoot, cSlot, cFill, cKickMute, cBassMute, cPreview, cLock, cMono, cSplit, kNumChoices };
+inline const char* kChoiceIds[] { "root", "seq_slot", "seq_fill", "kick_mute", "bass_mute", "preview", "phase_lock", "mono", "split_outs" };
 
 // Alternative patterns for slots B, C and D, per style. Slot A is the preset's own groove.
 inline const char* kSlotHomes[kNumStyles][3] {

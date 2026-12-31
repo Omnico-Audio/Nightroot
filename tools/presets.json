@@ -1641,6 +1641,282 @@
    "min": 2,
    "max": 1000,
    "reports": "fm"
+  },
+  "ksh.ftype": {
+   "unit": "",
+   "min": 0,
+   "max": 6,
+   "reports": "shape"
+  },
+  "ksh.fcut": {
+   "unit": "Hz",
+   "min": 30,
+   "max": 18000,
+   "reports": "shape"
+  },
+  "ksh.freso": {
+   "unit": "x",
+   "min": 0,
+   "max": 1,
+   "reports": "shape"
+  },
+  "ksh.ftrack": {
+   "unit": "x",
+   "min": 0,
+   "max": 1,
+   "reports": "shape"
+  },
+  "ksh.fvel": {
+   "unit": "oct",
+   "min": -4,
+   "max": 4,
+   "reports": "shape"
+  },
+  "ksh.fenv": {
+   "unit": "oct",
+   "min": -6,
+   "max": 6,
+   "reports": "shape"
+  },
+  "ksh.fatt": {
+   "unit": "ms",
+   "min": 0.1,
+   "max": 1000,
+   "reports": "shape"
+  },
+  "ksh.fdec": {
+   "unit": "ms",
+   "min": 1,
+   "max": 3000,
+   "reports": "shape"
+  },
+  "ksh.fsus": {
+   "unit": "x",
+   "min": 0,
+   "max": 1,
+   "reports": "shape"
+  },
+  "ksh.frel": {
+   "unit": "ms",
+   "min": 1,
+   "max": 1000,
+   "reports": "shape"
+  },
+  "ksh.aon": {
+   "unit": "",
+   "min": 0,
+   "max": 1,
+   "reports": "shape"
+  },
+  "ksh.aatt": {
+   "unit": "ms",
+   "min": 0.1,
+   "max": 1000,
+   "reports": "shape"
+  },
+  "ksh.adec": {
+   "unit": "ms",
+   "min": 1,
+   "max": 3000,
+   "reports": "shape"
+  },
+  "ksh.asus": {
+   "unit": "x",
+   "min": 0,
+   "max": 1,
+   "reports": "shape"
+  },
+  "ksh.arel": {
+   "unit": "ms",
+   "min": 1,
+   "max": 1000,
+   "reports": "shape"
+  },
+  "ksh.pstart": {
+   "unit": "st",
+   "min": -48,
+   "max": 48,
+   "reports": "shape"
+  },
+  "ksh.patt": {
+   "unit": "ms",
+   "min": 0.1,
+   "max": 1000,
+   "reports": "shape"
+  },
+  "ksh.ppeak": {
+   "unit": "st",
+   "min": -48,
+   "max": 48,
+   "reports": "shape"
+  },
+  "ksh.pdec": {
+   "unit": "ms",
+   "min": 1,
+   "max": 3000,
+   "reports": "shape"
+  },
+  "ksh.psus": {
+   "unit": "st",
+   "min": -24,
+   "max": 24,
+   "reports": "shape"
+  },
+  "ksh.prel": {
+   "unit": "ms",
+   "min": 1,
+   "max": 1000,
+   "reports": "shape"
+  },
+  "ksh.pend": {
+   "unit": "st",
+   "min": -48,
+   "max": 48,
+   "reports": "shape"
+  },
+  "bsh.ftype": {
+   "unit": "",
+   "min": 0,
+   "max": 6,
+   "reports": "shape"
+  },
+  "bsh.fcut": {
+   "unit": "Hz",
+   "min": 30,
+   "max": 18000,
+   "reports": "shape"
+  },
+  "bsh.freso": {
+   "unit": "x",
+   "min": 0,
+   "max": 1,
+   "reports": "shape"
+  },
+  "bsh.ftrack": {
+   "unit": "x",
+   "min": 0,
+   "max": 1,
+   "reports": "shape"
+  },
+  "bsh.fvel": {
+   "unit": "oct",
+   "min": -4,
+   "max": 4,
+   "reports": "shape"
+  },
+  "bsh.fenv": {
+   "unit": "oct",
+   "min": -6,
+   "max": 6,
+   "reports": "shape"
+  },
+  "bsh.fatt": {
+   "unit": "ms",
+   "min": 0.1,
+   "max": 1000,
+   "reports": "shape"
+  },
+  "bsh.fdec": {
+   "unit": "ms",
+   "min": 1,
+   "max": 3000,
+   "reports": "shape"
+  },
+  "bsh.fsus": {
+   "unit": "x",
+   "min": 0,
+   "max": 1,
+   "reports": "shape"
+  },
+  "bsh.frel": {
+   "unit": "ms",
+   "min": 1,
+   "max": 1000,
+   "reports": "shape"
+  },
+  "bsh.aon": {
+   "unit": "",
+   "min": 0,
+   "max": 1,
+   "reports": "shape"
+  },
+  "bsh.aatt": {
+   "unit": "ms",
+   "min": 0.1,
+   "max": 1000,
+   "reports": "shape"
+  },
+  "bsh.adec": {
+   "unit": "ms",
+   "min": 1,
+   "max": 3000,
+   "reports": "shape"
+  },
+  "bsh.asus": {
+   "unit": "x",
+   "min": 0,
+   "max": 1,
+   "reports": "shape"
+  },
+  "bsh.arel": {
+   "unit": "ms",
+   "min": 1,
+   "max": 1000,
+   "reports": "shape"
+  },
+  "bsh.pstart": {
+   "unit": "st",
+   "min": -48,
+   "max": 48,
+   "reports": "shape"
+  },
+  "bsh.patt": {
+   "unit": "ms",
+   "min": 0.1,
+   "max": 1000,
+   "reports": "shape"
+  },
+  "bsh.ppeak": {
+   "unit": "st",
+   "min": -48,
+   "max": 48,
+   "reports": "shape"
+  },
+  "bsh.pdec": {
+   "unit": "ms",
+   "min": 1,
+   "max": 3000,
+   "reports": "shape"
+  },
+  "bsh.psus": {
+   "unit": "st",
+   "min": -24,
+   "max": 24,
+   "reports": "shape"
+  },
+  "bsh.prel": {
+   "unit": "ms",
+   "min": 1,
+   "max": 1000,
+   "reports": "shape"
+  },
+  "bsh.pend": {
+   "unit": "st",
+   "min": -48,
+   "max": 48,
+   "reports": "shape"
+  },
+  "bsh.asub": {
+   "unit": "",
+   "min": 0,
+   "max": 1,
+   "reports": "shape"
+  },
+  "bsh.psub": {
+   "unit": "",
+   "min": 0,
+   "max": 1,
+   "reports": "shape"
   }
  },
  "degreeWeights": {
@@ -1953,7 +2229,53 @@
    "bfm.d_sweep": 1,
    "bfm.d_lfo": 0,
    "bfm.pitch": 0,
-   "bfm.ptime": 40
+   "bfm.ptime": 40,
+   "ksh.ftype": 0,
+   "ksh.fcut": 2000,
+   "ksh.freso": 0.1,
+   "ksh.ftrack": 0,
+   "ksh.fvel": 0,
+   "ksh.fenv": 0,
+   "ksh.fatt": 0.1,
+   "ksh.fdec": 60,
+   "ksh.fsus": 0,
+   "ksh.frel": 10,
+   "ksh.aon": 0,
+   "ksh.aatt": 0.1,
+   "ksh.adec": 140,
+   "ksh.asus": 0.35,
+   "ksh.arel": 12,
+   "ksh.pstart": 0,
+   "ksh.patt": 0.1,
+   "ksh.ppeak": 0,
+   "ksh.pdec": 60,
+   "ksh.psus": 0,
+   "ksh.prel": 20,
+   "ksh.pend": 0,
+   "bsh.ftype": 0,
+   "bsh.fcut": 300,
+   "bsh.freso": 0.2,
+   "bsh.ftrack": 0.5,
+   "bsh.fvel": 0,
+   "bsh.fenv": 3,
+   "bsh.fatt": 0.1,
+   "bsh.fdec": 80,
+   "bsh.fsus": 0.1,
+   "bsh.frel": 10,
+   "bsh.aon": 0,
+   "bsh.aatt": 1,
+   "bsh.adec": 90,
+   "bsh.asus": 0.5,
+   "bsh.arel": 10,
+   "bsh.pstart": 0,
+   "bsh.patt": 0.1,
+   "bsh.ppeak": 0,
+   "bsh.pdec": 60,
+   "bsh.psus": 0,
+   "bsh.prel": 20,
+   "bsh.pend": 0,
+   "bsh.asub": 1,
+   "bsh.psub": 0
   },
   "hitech": {
    "tempo.bpm": 188,
@@ -2228,7 +2550,53 @@
    "bfm.d_sweep": 1,
    "bfm.d_lfo": 0,
    "bfm.pitch": 0,
-   "bfm.ptime": 40
+   "bfm.ptime": 40,
+   "ksh.ftype": 0,
+   "ksh.fcut": 2000,
+   "ksh.freso": 0.1,
+   "ksh.ftrack": 0,
+   "ksh.fvel": 0,
+   "ksh.fenv": 0,
+   "ksh.fatt": 0.1,
+   "ksh.fdec": 60,
+   "ksh.fsus": 0,
+   "ksh.frel": 10,
+   "ksh.aon": 0,
+   "ksh.aatt": 0.1,
+   "ksh.adec": 140,
+   "ksh.asus": 0.35,
+   "ksh.arel": 12,
+   "ksh.pstart": 0,
+   "ksh.patt": 0.1,
+   "ksh.ppeak": 0,
+   "ksh.pdec": 60,
+   "ksh.psus": 0,
+   "ksh.prel": 20,
+   "ksh.pend": 0,
+   "bsh.ftype": 0,
+   "bsh.fcut": 300,
+   "bsh.freso": 0.2,
+   "bsh.ftrack": 0.5,
+   "bsh.fvel": 0,
+   "bsh.fenv": 3,
+   "bsh.fatt": 0.1,
+   "bsh.fdec": 80,
+   "bsh.fsus": 0.1,
+   "bsh.frel": 10,
+   "bsh.aon": 0,
+   "bsh.aatt": 1,
+   "bsh.adec": 90,
+   "bsh.asus": 0.5,
+   "bsh.arel": 10,
+   "bsh.pstart": 0,
+   "bsh.patt": 0.1,
+   "bsh.ppeak": 0,
+   "bsh.pdec": 60,
+   "bsh.psus": 0,
+   "bsh.prel": 20,
+   "bsh.pend": 0,
+   "bsh.asub": 1,
+   "bsh.psub": 0
   },
   "zenon": {
    "tempo.bpm": 135,
@@ -2503,7 +2871,53 @@
    "bfm.d_sweep": 1,
    "bfm.d_lfo": 0,
    "bfm.pitch": 0,
-   "bfm.ptime": 40
+   "bfm.ptime": 40,
+   "ksh.ftype": 0,
+   "ksh.fcut": 2000,
+   "ksh.freso": 0.1,
+   "ksh.ftrack": 0,
+   "ksh.fvel": 0,
+   "ksh.fenv": 0,
+   "ksh.fatt": 0.1,
+   "ksh.fdec": 60,
+   "ksh.fsus": 0,
+   "ksh.frel": 10,
+   "ksh.aon": 0,
+   "ksh.aatt": 0.1,
+   "ksh.adec": 140,
+   "ksh.asus": 0.35,
+   "ksh.arel": 12,
+   "ksh.pstart": 0,
+   "ksh.patt": 0.1,
+   "ksh.ppeak": 0,
+   "ksh.pdec": 60,
+   "ksh.psus": 0,
+   "ksh.prel": 20,
+   "ksh.pend": 0,
+   "bsh.ftype": 0,
+   "bsh.fcut": 300,
+   "bsh.freso": 0.2,
+   "bsh.ftrack": 0.5,
+   "bsh.fvel": 0,
+   "bsh.fenv": 3,
+   "bsh.fatt": 0.1,
+   "bsh.fdec": 80,
+   "bsh.fsus": 0.1,
+   "bsh.frel": 10,
+   "bsh.aon": 0,
+   "bsh.aatt": 1,
+   "bsh.adec": 90,
+   "bsh.asus": 0.5,
+   "bsh.arel": 10,
+   "bsh.pstart": 0,
+   "bsh.patt": 0.1,
+   "bsh.ppeak": 0,
+   "bsh.pdec": 60,
+   "bsh.psus": 0,
+   "bsh.prel": 20,
+   "bsh.pend": 0,
+   "bsh.asub": 1,
+   "bsh.psub": 0
   },
   "twilight": {
    "tempo.bpm": 148,
@@ -2778,7 +3192,53 @@
    "bfm.d_sweep": 1,
    "bfm.d_lfo": 0,
    "bfm.pitch": 0,
-   "bfm.ptime": 40
+   "bfm.ptime": 40,
+   "ksh.ftype": 0,
+   "ksh.fcut": 2000,
+   "ksh.freso": 0.1,
+   "ksh.ftrack": 0,
+   "ksh.fvel": 0,
+   "ksh.fenv": 0,
+   "ksh.fatt": 0.1,
+   "ksh.fdec": 60,
+   "ksh.fsus": 0,
+   "ksh.frel": 10,
+   "ksh.aon": 0,
+   "ksh.aatt": 0.1,
+   "ksh.adec": 140,
+   "ksh.asus": 0.35,
+   "ksh.arel": 12,
+   "ksh.pstart": 0,
+   "ksh.patt": 0.1,
+   "ksh.ppeak": 0,
+   "ksh.pdec": 60,
+   "ksh.psus": 0,
+   "ksh.prel": 20,
+   "ksh.pend": 0,
+   "bsh.ftype": 0,
+   "bsh.fcut": 300,
+   "bsh.freso": 0.2,
+   "bsh.ftrack": 0.5,
+   "bsh.fvel": 0,
+   "bsh.fenv": 3,
+   "bsh.fatt": 0.1,
+   "bsh.fdec": 80,
+   "bsh.fsus": 0.1,
+   "bsh.frel": 10,
+   "bsh.aon": 0,
+   "bsh.aatt": 1,
+   "bsh.adec": 90,
+   "bsh.asus": 0.5,
+   "bsh.arel": 10,
+   "bsh.pstart": 0,
+   "bsh.patt": 0.1,
+   "bsh.ppeak": 0,
+   "bsh.pdec": 60,
+   "bsh.psus": 0,
+   "bsh.prel": 20,
+   "bsh.pend": 0,
+   "bsh.asub": 1,
+   "bsh.psub": 0
   },
   "hypnotic": {
    "tempo.bpm": 128,
@@ -3053,7 +3513,53 @@
    "bfm.d_sweep": 1,
    "bfm.d_lfo": 0,
    "bfm.pitch": 0,
-   "bfm.ptime": 40
+   "bfm.ptime": 40,
+   "ksh.ftype": 0,
+   "ksh.fcut": 2000,
+   "ksh.freso": 0.1,
+   "ksh.ftrack": 0,
+   "ksh.fvel": 0,
+   "ksh.fenv": 0,
+   "ksh.fatt": 0.1,
+   "ksh.fdec": 60,
+   "ksh.fsus": 0,
+   "ksh.frel": 10,
+   "ksh.aon": 0,
+   "ksh.aatt": 0.1,
+   "ksh.adec": 140,
+   "ksh.asus": 0.35,
+   "ksh.arel": 12,
+   "ksh.pstart": 0,
+   "ksh.patt": 0.1,
+   "ksh.ppeak": 0,
+   "ksh.pdec": 60,
+   "ksh.psus": 0,
+   "ksh.prel": 20,
+   "ksh.pend": 0,
+   "bsh.ftype": 0,
+   "bsh.fcut": 300,
+   "bsh.freso": 0.2,
+   "bsh.ftrack": 0.5,
+   "bsh.fvel": 0,
+   "bsh.fenv": 3,
+   "bsh.fatt": 0.1,
+   "bsh.fdec": 80,
+   "bsh.fsus": 0.1,
+   "bsh.frel": 10,
+   "bsh.aon": 0,
+   "bsh.aatt": 1,
+   "bsh.adec": 90,
+   "bsh.asus": 0.5,
+   "bsh.arel": 10,
+   "bsh.pstart": 0,
+   "bsh.patt": 0.1,
+   "bsh.ppeak": 0,
+   "bsh.pdec": 60,
+   "bsh.psus": 0,
+   "bsh.prel": 20,
+   "bsh.pend": 0,
+   "bsh.asub": 1,
+   "bsh.psub": 0
   }
  },
  "presets": [

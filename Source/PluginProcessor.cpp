@@ -17,17 +17,21 @@ juce::AudioProcessorValueTreeState::ParameterLayout NightrootProcessor::layout()
     juce::StringArray roots; for (int n = 26; n <= 36; ++n) roots.add (juce::MidiMessage::getMidiNoteName (n, true, true, 4) + "  " + juce::String (440 * std::exp2 ((n - 69) / 12.0), 1) + " Hz");
     auto add = [&l] (int c, const char* name, juce::StringArray a, int def) { l.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { kChoiceIds[c], 1 }, name, a, def)); };
     add (cRoot, "Root", roots, 4); add (cSlot, "Pattern", { "A", "B", "C", "D" }, 0); const juce::StringArray sw { "Off", "On" };
-    add (cFill, "Fill", sw, 0); add (cKickMute, "Kick mute", sw, 0); add (cBassMute, "Bass mute", sw, 0); add (cPreview, "Preview", sw, 0); add (cLock, "Phase lock", sw, 1); add (cMono, "Mono", sw, 0);
+    add (cFill, "Fill", sw, 0); add (cKickMute, "Kick mute", sw, 0); add (cBassMute, "Bass mute", sw, 0); add (cPreview, "Preview", sw, 0); add (cLock, "Phase lock", sw, 1); add (cMono, "Mono", sw, 0); add (cSplit, "Split outputs", sw, 0);
     return l;
 }
-NightrootProcessor::NightrootProcessor() : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)), apvts (*this, nullptr, "PARAMS", layout())
+NightrootProcessor::NightrootProcessor() : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true).withOutput ("Kick", juce::AudioChannelSet::stereo(), false).withOutput ("Bass", juce::AudioChannelSet::stereo(), false)), apvts (*this, nullptr, "PARAMS", layout())
 {
     for (int i = 0; i < kNumKnobs; ++i) raw[(size_t) i] = apvts.getRawParameterValue (kKnobs[i].id);
     for (int i = 0; i < kNumChoices; ++i) choice[(size_t) i] = apvts.getRawParameterValue (kChoiceIds[i]);
     loadPreset (0);
 }
-bool NightrootProcessor::isBusesLayoutSupported (const BusesLayout& b) const { const auto o = b.getMainOutputChannelSet(); return o == juce::AudioChannelSet::stereo() || o == juce::AudioChannelSet::mono(); }
-void NightrootProcessor::prepareToPlay (double sr, int n) { rate = sr; maxBlock = juce::jmax (16, n); engine.prepare (sr, maxBlock); internalOn = false; publish (true); }
+bool NightrootProcessor::isBusesLayoutSupported (const BusesLayout& b) const {
+    const auto o = b.getMainOutputChannelSet(); if (o != juce::AudioChannelSet::stereo() && o != juce::AudioChannelSet::mono()) return false;
+    for (int i = 1; i < b.outputBuses.size(); ++i) { const auto& s = b.outputBuses.getReference (i); if (! s.isDisabled() && s != juce::AudioChannelSet::stereo() && s != juce::AudioChannelSet::mono()) return false; }
+    return true;
+}
+void NightrootProcessor::prepareToPlay (double sr, int n) { rate = sr; maxBlock = juce::jmax (16, n); spare.assign ((size_t) maxBlock, 0.f); engine.prepare (sr, maxBlock); internalOn = false; publish (true); }
 
 Patch NightrootProcessor::build (const Sound& s, bool useKnobs) const
 {
@@ -67,9 +71,11 @@ void NightrootProcessor::processBlock (juce::AudioBuffer<float>& buf, juce::Midi
     engine.setKnob (p_root, 26 + choice[cRoot]->load());
     auto live = [this] (const char* id) { return raw[(size_t) knobIndex (id)]->load (std::memory_order_relaxed); };
     auto on = [this] (Choice c) { return choice[(size_t) c]->load (std::memory_order_relaxed) > .5f; };
+    auto main = getBusBuffer (buf, false, 0), kick = getBusBuffer (buf, false, 1), bass = getBusBuffer (buf, false, 2);   // Kick and Bass have channels only when the host switched them on
     Live lv; lv.darkness = live ("macro_dark") * .01f; lv.depth = live ("macro_depth") * .01f; lv.intoBass = live ("seq_into") * .01f; lv.roll = live ("seq_roll") * .01f; lv.morph = live ("seq_morph") * .01f;
     lv.kickGain = (float) dB (live ("mix_kick")); lv.bassGain = (float) dB (live ("mix_bass")); lv.out = (float) dB (live ("mix_out")) * trim.load(); lv.phaseTrim = live ("mix_trim");
-    lv.slot = (int) choice[cSlot]->load(); lv.fill = on (cFill); lv.kickMute = on (cKickMute); lv.bassMute = on (cBassMute); lv.lock = on (cLock); lv.mono = on (cMono) || buf.getNumChannels() < 2;
+    lv.slot = (int) choice[cSlot]->load(); lv.fill = on (cFill); lv.kickMute = on (cKickMute); lv.bassMute = on (cBassMute); lv.lock = on (cLock); lv.mono = on (cMono);
+    lv.mainKick = ! on (cSplit) || kick.getNumChannels() == 0; lv.mainBass = ! on (cSplit) || bass.getNumChannels() == 0;
 
     psy::HostTime h;
     if (auto* ph = getPlayHead()) if (const auto p = ph->getPosition())
@@ -89,8 +95,9 @@ void NightrootProcessor::processBlock (juce::AudioBuffer<float>& buf, juce::Midi
     else { internalOn = false; internal.stop(); }
     hostBpm = h.bpm;
     for (int a = 0; a < n; a += maxBlock)                              // some hosts send more than they promised
-    { const int m = juce::jmin (maxBlock, n - a); auto g = h; g.ppq += a * h.bpm / (60.0 * rate); engine.process (g, lv, buf.getWritePointer (0, a), buf.getNumChannels() > 1 ? buf.getWritePointer (1, a) : nullptr, m); }
-    for (int c = 2; c < buf.getNumChannels(); ++c) buf.clear (c, 0, n);
+    { const int m = juce::jmin (maxBlock, n - a); auto g = h; g.ppq += a * h.bpm / (60.0 * rate); 
+      auto ch = [a] (juce::AudioBuffer<float>& b, int c) { return c < b.getNumChannels() ? b.getWritePointer (c, a) : nullptr; }; auto* l = ch (main, 0);
+      engine.process (g, lv, l ? l : spare.data(), ch (main, 1), m, nullptr, nullptr, { ch (kick, 0), ch (kick, 1), ch (bass, 0), ch (bass, 1) }); }
 }
 
 // ---- state ----------------------------------------------------------------------------------------

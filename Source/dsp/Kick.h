@@ -4,6 +4,7 @@
 #pragma once
 #include "AntiAlias.h"
 #include "Fm.h"
+#include "Shape.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -32,6 +33,7 @@ struct KickParams {                // per-hit, all latched
            hpHz = 1800, lpHz = 6000, gritDb = 0;                  // 02 click, 05 grit
     int    variant = 0;
     double fmMix = 0; nrfm::Plan fm;                              // four-operator layer: 0 leaves the kick exactly as it was
+    nrsh::Plan sh;                                                // filter, amp ADSR, pitch envelope; times in SECONDS here
 };
 
 // ---- small maths ---------------------------------------------------------------------------
@@ -73,6 +75,22 @@ inline double excessCycles(double fEnd, double cSt, double tc, double bSt, doubl
     return fEnd * sum;
 }
 
+// Extra cycles up to time t (s) from the pitch envelope that lies on top of the sweep. Simpson on a grid that is densest where each segment starts.
+constexpr double kMaxHz = 16000;
+inline double envelopeCycles(const KickParams& p, double r, double t) noexcept {
+    if (!p.sh.pitch) return 0;
+    const double a = p.clickSt * 0.05776226504666211, b = p.bodySt * 0.05776226504666211, tc = std::max(0.2, p.clickMs * r) * 1e-3, tb = std::max(1.0, p.bodyMs * r) * 1e-3;
+    auto f = [&](double x) { const double s = a * std::exp(-x / tc) + b * std::exp(-x / tb); return std::min(kMaxHz, p.fEnd * std::exp(s + p.sh.semis(x) * 0.05776226504666211)) - p.fEnd * std::exp(s); };
+    double q[5] { 0, std::min(p.sh.patt, t), std::clamp(p.sh.end - p.sh.prel, 0.0, t), std::min(p.sh.end, t), t }; if (q[1] > q[2]) std::swap(q[1], q[2]);
+    double sum = 0; constexpr int N = 96;
+    for (int s = 0; s < 4; ++s) {
+        const double w = q[s + 1] - q[s]; if (w <= 1e-12) continue;
+        double y = 0; for (int i = 0; i <= N; ++i) { const double u = (double) i / N; y += (i == 0 || i == N ? 1 : i % 2 ? 4 : 2) * 3 * u * u * f(q[s] + w * u * u * u); }
+        sum += y * w / (3 * N);
+    }
+    return sum;
+}
+
 // Rescale the sweep times so the kick, extended to the bass onset, has phase targetPhase (cycles).
 // tol: allowed error (cycles). Returns the scale used.
 inline double lockPhase(KickParams& p, double onsetMs, double targetPhase, double tol) noexcept {
@@ -80,7 +98,13 @@ inline double lockPhase(KickParams& p, double onsetMs, double targetPhase, doubl
     double e = targetPhase - (p.startPhase + p.fEnd * onsetMs * 1e-3 + N);
     e -= std::floor(e + 0.5);
     e = e > 0 ? std::max(0.0, e - tol) : std::min(0.0, e + tol);
-    const double r = N > 1e-6 ? (N + e) / N : 1.0;
+    double r = N > 1e-6 ? (N + e) / N : 1.0;
+    if (p.sh.pitch && N > 1e-6) {                      // the envelope does not stretch with the sweep: a few secant steps
+        const double T = onsetMs * 1e-3, D = envelopeCycles(p, 1, T); double g = targetPhase - (p.startPhase + p.fEnd * T + N + D); g -= std::floor(g + 0.5); g = g > 0 ? std::max(0.0, g - tol) : std::min(0.0, g + tol);
+        const double want = N + D + g; double r0 = 1, y0 = -g, r1 = 1 + g / N;
+        double left = 1; for (int i = 0; i < 8 && r1 > 0.7 && r1 < 1.4 && std::fabs(r1 - r0) > 1e-7; ++i) { const double y1 = r1 * N + envelopeCycles(p, r1, T) - want, s = (y1 - y0) / (r1 - r0); left = std::fabs(y1); r0 = r1; y0 = y1; if (std::fabs(s) < 1e-6) break; r1 -= y1 / s; }
+        r = left < 0.01 ? r1 : 1;                      // not found: leave the sweep as it is
+    }
     if (r < 0.80 || r > 1.25) return 1.0;              // caller falls back (report 21)
     p.clickMs *= r; p.bodyMs *= r;
     return r;
@@ -95,7 +119,7 @@ struct KickPlan {
     std::array<std::array<float, kOdd>, kAmp + 2> c{};             // body level e -> partial gains
     std::array<float, kClickMax> click{};
     int clickLen = 0, length = 0;
-    double fmMix = 0, dg = 1, dgc = 1, dkn = .7, dnorm = 1; nrfm::Plan fm;   // the operators pass the same drive curve as the body
+    nrsh::Plan sh; double fmMix = 0, dg = 1, dgc = 1, dkn = .7, dnorm = 1; nrfm::Plan fm;   // the operators pass the same drive curve as the body
 };
 
 class KickBuilder {          // owns caches; call build() at note-on on the audio thread
@@ -111,7 +135,7 @@ public:
         k.tc = std::max(0.2, p.clickMs) * 1e-3; k.tb = std::max(1.0, p.bodyMs) * 1e-3;
         k.phase0 = p.startPhase;
         k.L = p.lenMs * 1e-3; k.th = p.hold * k.L; k.attack = p.attackMs * 1e-3; k.dip = 1 - db(-p.dipDb); k.gain = db(p.gainDb);
-        k.fade = std::min(p.fadeMs * 1e-3, 0.35 * k.L);
+        k.fade = std::min(p.fadeMs * 1e-3, 0.35 * k.L); k.sh = p.sh; if (k.sh.amp) { k.attack = 0; k.fade = std::min(k.sh.arel, 0.9 * k.L); }
         k.harmL = p.harmEnd * k.L; k.harmFade = std::min(p.harmFadeMs * 1e-3, 0.35 * k.harmL);
         k.zap = db(p.zapTrimDb) - 1; k.zapInv = 1 / p.zapHz; k.w2 = 1 / (p.toneHz * p.toneHz); k.h2 = p.h2Db <= -60 ? 0 : db(p.h2Db);
         if (!valid || p.fallDb != last.fallDb || p.fallCurve != last.fallCurve)
@@ -170,7 +194,7 @@ private:
             }
         // After the early harmonic fade the bare fundamental can be taller than the squared-off wave (up to 4/pi).
         const double x = std::clamp((k.harmL - 0.5 * k.harmFade - k.th) / std::max(1e-6, k.L - k.th), 0.0, 1.0);
-        const int lv = std::min(kAmp, (int) std::ceil(k.env[(int) (x * 64)] * kAmp));
+        const int lv = std::min(kAmp, (int) std::ceil((k.sh.amp ? k.sh.ampAt(std::max(0.0, k.harmL - 0.5 * k.harmFade)) : (double) k.env[(int) (x * 64)]) * kAmp));
         pk = std::max(pk, (double) k.c[lv][0]);
         k.norm = 1 / pk;
     }
@@ -249,13 +273,13 @@ public:
         k = p; n = 0; d = delay; killLeft = killLen = 0; on = true; dt = 1 / k.sr;
         phase = k.phase0 + k.f0 * d * dt + excessCycles(k.f0, k.a / 0.05776226504666211, k.tc,
                                                          k.b / 0.05776226504666211, k.tb, d * dt);
-        const double tm = (d + 0.5) * dt;
+        filt.reset(); const double tm = (d + 0.5) * dt;
         ec = std::exp(-tm / k.tc); eb = std::exp(-tm / k.tb);
         kc = std::exp(-dt / k.tc); kb = std::exp(-dt / k.tb);
         if (k.fmMix > 0) {                              // the same sweep at twice the rate, primed so the decimator adds no delay
             const double h = .5 * dt, t2 = d * dt + .5 * h;
             fc = std::exp(-t2 / k.tc); fd = std::exp(-t2 / k.tb); gc = std::exp(-h / k.tc); gd = std::exp(-h / k.tb);
-            fm.start(k.fm, phase); dec.reset(); for (int i = 0; i < psy34::Decim2::kDelay; ++i) { const double a = fmGen(), b = fmGen(); (void) dec.process(a, b); }
+            ft = t2; fm.start(k.fm, phase); dec.reset(); for (int i = 0; i < psy34::Decim2::kDelay; ++i) { const double a = fmGen(), b = fmGen(); (void) dec.process(a, b); }
         }
     }
     void kill(double ms = 2.5) noexcept { if (on && killLen == 0) killLeft = killLen = std::max(1, (int) (ms * 1e-3 * k.sr)); }
@@ -264,23 +288,25 @@ public:
     void renderAdd(float* out, int num) noexcept {
         for (int i = 0; on && i < num; ++i) {
             const double t = (n + d) * dt;
-            double y = 0;
+            double y = 0, late = 1; const bool flt = k.sh.ftype > 0;
             if (t < k.L) {
                 // pitch at the sample midpoint plus the second-order term of its integral
                 const double uc = k.a * ec, ub = k.b * eb, rc = dt / k.tc, rb = dt / k.tb;
                 const double s1 = uc * rc + ub * rb, s2 = uc * rc * rc + ub * rb * rb;
-                const double f = k.f0 * std::exp(uc + ub);
+                double f = k.f0 * std::exp(uc + ub); if (k.sh.pitch) f = std::min(kMaxHz, f * std::exp(k.sh.semis(t + 0.5 * dt) * 0.05776226504666211));
                 double w[kOdd], we; const double fn = f * (1 + 0.5 * s1);              // pitch at the sample itself, for gains
                 KickBuilder::weights(k, fn, k.bandSr, w, we);
                 double e = 1;
-                if (t > k.th) { const double x = (t - k.th) / (k.L - k.th) * 64; const int j = (int) x;
+                if (k.sh.amp) e = k.sh.ampAt(t);
+                else if (t > k.th) { const double x = (t - k.th) / (k.L - k.th) * 64; const int j = (int) x;
                                 e = k.env[j] + (x - j) * (k.env[j + 1] - k.env[j]); }
                 const double A = e * kAmp; const int j = std::min((int) A, kAmp);
                 y = KickBuilder::partials(k, phase, k.c[j].data(), k.c[j + 1 > kAmp ? kAmp : j + 1].data(), A - j, w, we,
                                           cosGate(k.harmL - t, k.harmFade));
-                if (k.fmMix > 0) { const double u = fmGen(), v = fmGen(); y += k.fmMix * (dec.process(u, v) - y); }
+                if (k.fmMix > 0) { const double u = fmGen(), v = fmGen(); const double o = dec.process(u, v); y += k.fmMix * ((k.sh.amp ? o * e : o) - y); }
                 const double z = fn * k.zapInv, z4 = z * z * z * z;
-                y *= (1 + k.zap * z4 / (1 + z4)) * cosGate(k.L - t, k.fade);
+                late = cosGate(k.L - t, k.fade); y *= (1 + k.zap * z4 / (1 + z4)) * (flt ? 1.0 : late);
+                if (flt && (n & 7) == 0) filt.set(k.sh.ftype, k.sh.cutoff(t) * (k.sh.ftrack > 0 ? std::pow(fn / k.f0, k.sh.ftrack) : 1.0), k.sh.freso, k.sr);
                 if (t < k.attack) y *= t / k.attack;
                 if (k.dip > 0) { const double x = (t - 0.15 * k.L) / (0.3 * k.L); if (x > 0 && x < 1) { const double sb = std::sin (3.141592653589793 * x); y *= 1 - k.dip * sb * sb; } }
                 phase += f * dt * (1 + (s1 * s1 + s2) * (1 / 24.0));
@@ -288,6 +314,9 @@ public:
                 ec = ec * kc + 1e-30; eb = eb * kb + 1e-30;                // +1e-30: no denormals
             }
             if (n < k.clickLen) y += k.click[n];
+            if (flt) {                                  // the gate comes after the filter, so nothing rings into the bass
+                static const psy34::SoftClip cap{ 0.75 }; y = t < k.L ? 1.6 * cap.f(filt.run(y) / 1.6) * late : 0.0;
+            }
             if (killLen) { y *= 0.5 - 0.5 * sinCycles(0.25 + 0.5 * (killLen - killLeft) / killLen + 0.5);
                            if (--killLeft <= 0) on = false; }
             out[i] += (float) (y * k.gain);
@@ -297,10 +326,10 @@ public:
     double currentPhase() const noexcept { return phase; }
 private:
     double fmGen() noexcept {
-        const double h = .5 * dt, i0 = k.f0 * h, i1 = i0 * std::exp(k.a * fc + k.b * fd); fc = fc * gc + 1e-30; fd = fd * gd + 1e-30;
+        const double h = .5 * dt, i0 = k.f0 * h, i1 = std::min(k.sh.pitch ? kMaxHz * h : 1e9, i0 * std::exp(k.a * fc + k.b * fd + (k.sh.pitch ? k.sh.semis(ft) * 0.05776226504666211 : 0.0))); ft += h; fc = fc * gc + 1e-30; fd = fd * gd + 1e-30;
         return KickBuilder::curve(fm.next(i1, i0, 1), k.dg, k.dgc, k.dkn) * k.dnorm;
     }
-    nrfm::Voice fm; psy34::Decim2 dec; double fc = 0, fd = 0, gc = 0, gd = 0;
+    nrsh::Filter filt; double ft = 0; nrfm::Voice fm; psy34::Decim2 dec; double fc = 0, fd = 0, gc = 0, gd = 0;
     KickPlan k; double phase = 0, ec = 0, eb = 0, kc = 0, kb = 0, d = 0, dt = 1; int n = 0, killLeft = 0, killLen = 0; bool on = false;
 };
 

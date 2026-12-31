@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nightroot</title>
-<meta name="claude:search" content="Nightroot is a playable browser instrument that makes only the kick drum and rolling bass of dark psytrance. Press Play, pick one of 49 presets in five styles (dark/forest, hi-tech, zenonesque, twilight, hypnotic), and shape the groove with Darkness and Depth knobs, four-operator FM for kick and bass, a step sequencer and a live kick-and-bass scope. It looks like a dark audio plug-in with amber and blue controls, similar to a drum machine or synth VST.">
+<meta name="claude:search" content="Nightroot is a playable browser instrument that makes only the kick drum and rolling bass of dark psytrance. Press Play, pick one of 49 presets in five styles (dark/forest, hi-tech, zenonesque, twilight, hypnotic), and shape the groove with Darkness and Depth knobs, four-operator FM, filter, ADSR and pitch envelopes for kick and bass, a step sequencer and a live kick-and-bass scope. It looks like a dark audio plug-in with amber and blue controls, similar to a drum machine or synth VST.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap">
 <style>
@@ -132,12 +132,24 @@ select{background:var(--panel);border:1px solid var(--line);border-radius:6px;mi
 #ops small:empty{display:none}
 #ops [aria-selected=true]{background:var(--ac);border-color:var(--ac);color:#17120c}
 #ops [aria-selected=true] small{color:#17120c}
+#shape{margin-top:10px;display:grid;grid-template-columns:.5fr 1.2fr 1fr 1fr;gap:6px}
+#shape[hidden]{display:none}
+#shape button{min-height:66px;padding:6px 10px;text-align:left;display:flex;flex-direction:column;gap:2px}
+#shape button:first-child{align-items:center;justify-content:center}
+#shape svg{width:100%;height:34px;overflow:visible}
+#shape path{fill:none;stroke:var(--ac);stroke-width:1.8;vector-effect:non-scaling-stroke}
+#shape .z{stroke:var(--line);stroke-width:1}
+#shape small{color:var(--dim);font-size:13px}
+#shape small:empty,#shape .off svg{display:none}
+#shape [aria-selected=true]{border-color:var(--ac);background:var(--hover)}
+@media(max-width:620px){#shape{grid-template-columns:1fr 1fr}}
 #fmhint{color:var(--dim);font-size:14px;margin:8px 0 0}
 #fmhint:empty{display:none}
 .drawer{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:4px 8px;margin-top:10px}
 </style>
 <div class="macros" id="macros"></div>
 <div class="tabs" role="tablist"><button class="tab kick" role="tab" aria-selected="true">Kick</button><button class="tab kick" role="tab" aria-selected="false">Kick FM</button><button class="tab bass" role="tab" aria-selected="false">Bass</button><button class="tab bass" role="tab" aria-selected="false">Bass FM</button><button class="tab" role="tab" aria-selected="false">Sequence</button><button class="tab" role="tab" aria-selected="false">Motion</button><button class="tab kick" role="tab" aria-selected="false">Rumble</button><button class="tab" role="tab" aria-selected="false">Mix</button></div>
+<div id="shape" role="tablist" hidden></div>
 <div id="fm" hidden>
   <div id="algos" role="radiogroup" aria-label="Algorithm"></div>
   <div id="ops" role="tablist" aria-label="Operators"></div>
@@ -150,7 +162,7 @@ footer{margin-top:26px;border-top:1px solid var(--line);padding-top:14px;color:v
 footer p{margin:0 0 6px}
 </style>
 <footer>
-  <p>Browser version of the Nightroot plug-in, running the same engine. Every preset matches the plug-in's output to within −138 dB.</p>
+  <p>Browser version of the Nightroot plug-in, running the same engine. Every preset matches the plug-in's output to within −138 dB. The plug-in also has separate Kick and Bass outputs for a DAW; the browser plays one stereo mix.</p>
   <p>Use headphones or speakers with real bass: laptop and phone speakers can't play the 40–50 Hz root. On iPhone, turn off silent mode. Drag knobs up and down; double-click one to reset it. Right-click (or long-press) a step to give it a pitch or a slide. On the FM tabs, filled operators are heard and outlined ones bend the operator below them.</p>
 </footer>
 </div>
@@ -259,6 +271,10 @@ const K = [
 ]
  .concat(FMK).map(([id, name, t, lo, hi, def, unit, log, tip, steps]) => ({ id, name, t: t === null ? -1 : P[t], lo, hi, def, unit, log, tip, steps }));
 for (const k of K) if (/^[kb]fm_/.test(k.id)) k.full = (k.id[0] === 'k' ? 'Kick FM ' : 'Bass FM ') + (/^.fm_[a-d]_/.test(k.id) ? k.id[4].toUpperCase() + ' ' : '') + k.name.replace(/^FM /, '');
+// Filter, amp and pitch sections of the Kick and Bass tabs: the pages after Sound.
+const SHPAGES = m => [['ftype','fcut','freso','ftrack','fvel','fenv','fatt','fdec','fsus','frel'], ['aon','aatt','adec','asus','arel', ...(m === 'bsh' ? ['asub'] : [])], ['pstart','patt','ppeak','pdec','psus','prel','pend', ...(m === 'bsh' ? ['psub'] : [])]].map(p => p.map(k => m + '_' + k));
+const SHNAMES = ['Sound', 'Filter', 'Amp', 'Pitch'];
+for (const m of ['ksh', 'bsh']) SHPAGES(m).forEach((p, i) => p.forEach(id => { const k = K.find(k => k.id === id); k.full = (m === 'ksh' ? 'Kick ' : 'Bass ') + SHNAMES[i + 1].toLowerCase() + ' ' + k.name.replace(/^(Filter|Amp) /, '').toLowerCase(); }));
 const KB = Object.fromEntries(K.map(k => [k.id, k]));
 const FRONT = ['macro_dark','macro_depth','seq_into','bass_pluck','bass_length','seq_roll','seq_vary','mix_density'];
 const TABS = [['kick_sweep','kick_speed','kick_zap','kick_click','kick_drive','kick_tone','kick_hold','kick_fall','kick_attack','kick_dip','kick_ghost'],'kfm',['bass_cut','bass_reso','bass_decay','bass_sustain','bass_hollow','bass_fm','bass_index','bass_dirt','bass_punch'],'bfm',
@@ -277,7 +293,7 @@ const SLOT_TURNS = ["K.BB K.BB K.BB K.B-|KbBB KbBB K.BB KbB-","KbBB KbBB KbB KbB
 const NOTE = n => ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'][n % 12] + (Math.floor(n / 12) - 1);
 
 // ---------------- state ----------------
-const S = { preset: 0, knobs: {}, root: 30, slot: 0, fill: false, kmute: false, bmute: false, lock: true, mono: false, homes: [], turns: [], seed: 1, bpm: 150, tab: 0, fmPage: { kfm: 0, bfm: 0 } };
+const S = { preset: 0, knobs: {}, root: 30, slot: 0, fill: false, kmute: false, bmute: false, lock: true, mono: false, homes: [], turns: [], seed: 1, bpm: 150, tab: 0, fmPage: { kfm: 0, bfm: 0 }, shPage: { ksh: 0, bsh: 0 } };
 let base = null, style = 0, row = 0, trimDb = 0, bar = 0;
 
 // ---------------- audio ----------------
@@ -396,7 +412,7 @@ function paintKnob(id) {
   el.querySelector('span').textContent = fmt(k, v);
   el.setAttribute('aria-valuemin', k.lo); el.setAttribute('aria-valuemax', k.hi); el.setAttribute('aria-valuenow', v.toFixed(3)); el.setAttribute('aria-valuetext', fmt(k, v));
 }
-function changed(k) { if (k.t >= 0) sendKnobs(); else sendLive(); if (k.full) paintFm(); }
+function changed(k) { if (k.t >= 0) sendKnobs(); else sendLive(); if (/^[kb]fm_/.test(k.id)) paintFm(); paintShape(); }
 function buildKnobs() {
   const m = $('macros'); m.innerHTML = '';
   FRONT.forEach((id, i) => { const el = makeKnob(id, i < 2, 'var(--ink)'); if (i < 2) el.classList.add('big'); m.appendChild(el); });
@@ -406,7 +422,14 @@ function showTab(t) {
   S.tab = t; document.querySelectorAll('.tab').forEach((b, i) => b.setAttribute('aria-selected', i === t));
   const d = $('drawer'), m = TABS[t], c = `var(--${TABCOL[t]})`; for (const id in knobEls) if (!FRONT.includes(id)) delete knobEls[id];
   d.innerHTML = ''; $('fm').hidden = typeof m !== 'string';
-  if (typeof m !== 'string') { for (const id of m) d.appendChild(makeKnob(id, false, c)); return; }
+  const sh = t === 0 ? 'ksh' : t === 2 ? 'bsh' : ''; $('shape').hidden = !sh;
+  if (sh) {
+    const pg = S.shPage[sh], box = $('shape'); box.style.setProperty('--ac', c); box.setAttribute('aria-label', sh === 'ksh' ? 'Kick sections' : 'Bass sections');
+    box.innerHTML = SHNAMES.map((n, i) => `<button role="tab" aria-selected="${i === pg}"><b>${n}</b>${i ? '<svg viewBox="0 0 200 44" preserveAspectRatio="none" aria-hidden="true"></svg><small></small>' : ''}</button>`).join('');
+    [...box.children].forEach((b, i) => b.onclick = () => { S.shPage[sh] = i; showTab(t); $('shape').children[i].focus(); });
+    for (const id of pg ? SHPAGES(sh)[pg - 1] : m) d.appendChild(makeKnob(id, false, c)); paintShape(); return;
+  }
+  if (typeof m !== 'string') { for (const id of m) d.appendChild(makeKnob(id, false, c)); paintShape(); return; }
   $('fm').style.setProperty('--ac', c);
   $('algos').innerHTML = ALGOPOS.map((pos, a) => {
     const [mod, car] = NR.ALGO[a], at = i => [32 + (pos[i][0] - 1.5) * 14.5, 56 - pos[i][1] * 15.5]; let g = '';
@@ -419,6 +442,21 @@ function showTab(t) {
   $('ops').querySelectorAll('button').forEach(b => b.onclick = () => { S.fmPage[m] = +b.dataset.p; showTab(t); $('ops').children[+b.dataset.p].focus(); });
   for (const id of pages[S.fmPage[m]]) d.appendChild(makeKnob(id, false, c));
   paintFm();
+}
+// The Kick and Bass sections: each draws its own curve over one note, and knobs a section has replaced are dimmed.
+function paintShape() {
+  const dim = (id, x) => { const el = knobEls[id]; if (el) el.style.opacity = x ? .4 : 1; }, on = id => S.knobs[id] > .5; dim('bass_pluck', on('bsh_ftype'));
+  const m = S.tab === 0 ? 'ksh' : S.tab === 2 ? 'bsh' : ''; if (!m || !$('shape').children.length) return;
+  const flt = on(m + '_ftype'), amp = on(m + '_aon'), [pf, pa] = SHPAGES(m); pf.slice(1).forEach(id => dim(id, !flt)); pa.slice(1).forEach(id => dim(id, !amp));
+  if (m === 'ksh') ['kick_hold', 'kick_fall', 'kick_attack'].forEach(id => dim(id, amp)); else { ['bass_cut', 'bass_reso', 'bass_decay'].forEach(id => dim(id, flt)); dim('bass_sustain', amp); dim('bass_punch', amp && on('bsh_asub')); }
+  const len = m === 'ksh' ? 90 : 15000 / S.bpm * S.knobs.bass_length, q = NR.shapePlan(knobValues(), P[m + '_ftype'], { sr: 1000, one: .02, end: len, accent: 1, dark: .5, depth: .5, key: 1, envOct: 0 });
+  const line = (x0, w, f) => { let d = ''; for (let j = 0; j <= 80; ++j) d += (j ? 'L' : 'M') + (x0 + w * j / 80).toFixed(1) + ' ' + (42 - 40 * Math.min(1, Math.max(0, f(j / 80)))).toFixed(1); return `<path d="${d}"/>`; }, mid = (a, b) => `<path class="z" d="M${a} 22H${b}"/>`, [, F, A, Z] = $('shape').children;
+  const put = (b, used, word, svg) => { b.classList.toggle('off', !used); b.querySelector('svg').innerHTML = used ? svg() : ''; b.querySelector('small').textContent = used ? '' : word; };
+  put(F, flt, m === 'ksh' ? 'Off' : 'Original', () => line(0, 92, x => {
+    const w = 20 * Math.pow(900, x) / q.fcut, k = 2 - 1.9 * q.freso, t = q.ftype, d = Math.hypot(1 - w * w, k * w); let h = (t <= 2 ? 1 : t <= 4 ? w * w : t === 5 ? k * w : Math.abs(1 - w * w)) / d;
+    if (t === 2 || t === 4) h *= (t === 2 ? 1 : w * w) / Math.hypot(1 - w * w, 1.4 * w); return .7 + 20 * Math.log10(h + 1e-6) / 60; }) + mid(108, 200) + line(108, 92, x => .5 + q.fenv * NR.shFilterEnv(q, x * len) / 12));
+  const rel = Math.min(q.arel, (m === 'ksh' ? .9 : .8) * len); put(A, amp, 'Original', () => line(0, 200, x => { const z = len * (1 - x) / rel; return NR.shAmp(q, x * len) * (z >= 1 ? 1 : .5 - .5 * Math.cos(Math.PI * Math.max(0, z))); }));
+  const top = Math.max(12, ...[q.p0, q.p1, q.p2, q.p3].map(Math.abs)); put(Z, q.pitch, 'Flat', () => mid(0, 200) + line(0, 200, x => .5 + .5 * NR.shSemis(q, x * len) / top));
 }
 // Everything on an FM tab that depends on values: chosen routing, operator summaries, dimmed knobs, the hint.
 function paintFm() {
@@ -552,7 +590,7 @@ function refreshAll() {
   pr('lock', S.lock); pr('mono', S.mono); pr('fill', S.fill); pr('kmute', S.kmute); pr('bmute', S.bmute);
   document.querySelectorAll('.slot').forEach((b, i) => b.setAttribute('aria-pressed', i === S.slot));
   for (const id in knobEls) paintKnob(id);
-  paintFm();
+  paintFm(); paintShape();
   drawSteps(); drawStatus();
 }
 { let html = '', st = -1; DATA.presets.forEach((p, i) => { if (p.style !== st) { if (st >= 0) html += '</optgroup>'; st = p.style; html += `<optgroup label="${DATA.styleNames[st]}">`; } html += `<option value="${i}">${p.name}</option>`; }); $('preset').innerHTML = html + '</optgroup>'; }
@@ -575,7 +613,7 @@ const hot = window.claude && window.claude.hot;
 function boot(saved) {
   if (saved && saved.knobs) {
     const i = DATA.presets.findIndex(p => p.name === saved.presetName);
-    if (i >= 0) { Object.assign(S, saved); S.preset = i; if (!S.fmPage) S.fmPage = { kfm: 0, bfm: 0 }; if (!(S.tab < TABS.length)) S.tab = 0; for (const k of K) if (typeof S.knobs[k.id] !== 'number') S.knobs[k.id] = k.t >= 0 ? DATA.presets[i].v[k.t] : k.def; loadPreset(i, true); }
+    if (i >= 0) { Object.assign(S, saved); S.preset = i; if (!S.fmPage) S.fmPage = { kfm: 0, bfm: 0 }; if (!S.shPage) S.shPage = { ksh: 0, bsh: 0 }; if (!(S.tab < TABS.length)) S.tab = 0; for (const k of K) if (typeof S.knobs[k.id] !== 'number') S.knobs[k.id] = k.t >= 0 ? DATA.presets[i].v[k.t] : k.def; loadPreset(i, true); }
     else loadPreset(0);
   }
   else loadPreset(0);

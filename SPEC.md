@@ -68,3 +68,10 @@ Modelled on the operator section of Ableton's Operator, for the kick body and th
 - Tests: every routing against its written-out formula, sidebands against Bessel functions. The 43 earlier presets render bit for bit as in 0.3. Extreme feedback is chaotic, so there the browser and the plugin drift apart sample by sample while sounding alike.
 - Not in it: drawn waveforms, stereo Spread, separate initial and peak envelope levels, an LFO envelope, an End level for pitch and filter.
 - Six FM presets with original names. None has been listened to.
+
+## Version 0.5: shaping sections and separate outputs
+- `Source/dsp/Shape.h` holds one plan per note (filter, amp ADSR, pitch envelope), shared by kick and bass. With all sections off the 49 presets render bit for bit as in 0.4.
+- Kick: the filter covers the whole kick, click included; the closing gate comes after it, so nothing rings into the bass. The release always finishes at the kick's end. The phase lock integrates the pitch envelope numerically and corrects for the filter's phase shift at the root.
+- Bass: a filter type other than Original replaces the ladder. The sub is never filtered. It follows the amp ADSR by default and the pitch envelope only on request.
+- Outputs: Main, Kick, Bass. Kick + Bass = Main before the safety limiter. Split outputs removes a part from Main only while the host has that part's bus switched on, so it can't mute a session by accident.
+- Tests: `tests/shape_tests.cpp`, the bus test in `tests/plugin_tests.cpp`, and three active buses in `tests/host_smoke.cpp`.

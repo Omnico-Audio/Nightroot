@@ -59,6 +59,37 @@ void AlgoPicker::paint (juce::Graphics& g)
     }
 }
 
+ShapeTiles::ShapeTiles (NightrootProcessor& q, int m, juce::Colour c) : p (q), module (m), accent (c) { setTitle (m == 0 ? "Kick sections" : "Bass sections"); setTooltip ("Click a section to open its controls. The curves show one note from start to end."); refresh(); }
+juce::Rectangle<float> ShapeTiles::tile (int i) const { static constexpr float x[] { 0, 118, 384, 618 }, w[] { 110, 258, 226, 242 }; const float s = (float) getWidth() / 860; return { x[i] * s, 0, w[i] * s, (float) getHeight() }; }
+void ShapeTiles::mouseDown (const juce::MouseEvent& e) { for (int i = 0; i < 4; ++i) if (tile (i).contains (e.position) && onPage) onPage (i); }
+void ShapeTiles::refresh()
+{
+    const int first = module == 0 ? nr::p_ksh_ftype : nr::p_bsh_ftype; std::array<float, nrsh::kShared> n {}; bool ch = false;
+    for (const auto& k : nr::kKnobs) if (k.target >= first && k.target < first + nrsh::kShared) n[(size_t) (k.target - first)] = p.value (k.id);
+    const double bpm = p.hostBpm > 1 ? p.hostBpm.load() : (double) nr::kPresets[p.presetIndex()].v[nr::p_tempo_bpm]; const float l = module == 0 ? (p.engine.status.kickMs > 1 ? p.engine.status.kickMs.load() : 90.f) : (float) (15000 / bpm * p.value ("bass_length"));
+    ch = n != v || std::abs (l - len) > .5f; v = n; len = l; if (ch) repaint();
+}
+void ShapeTiles::paint (juce::Graphics& g)
+{
+    nrsh::Context c; c.sr = 1000; c.one = .02; c.end = len; const auto q = nrsh::makePlan (v.data(), c); static const char* names[] { "Sound", "Filter", "Amp", "Pitch" };
+    for (int i = 0; i < 4; ++i)
+    {
+        const auto r = tile (i).reduced (.5f); const bool on = i == shown; g.setColour (on ? juce::Colour (0xff272a32) : col::panel); g.fillRoundedRectangle (r, 4); g.setColour (on ? accent : col::line); g.drawRoundedRectangle (r, 4, on ? 1.6f : 1.f);
+        g.setColour (on ? col::text : col::dim); g.setFont (font (13, on)); if (i == 0) { g.drawText (names[0], r, juce::Justification::centred); continue; } g.drawText (names[i], r.reduced (9, 5).removeFromTop (15), juce::Justification::left);
+        const bool used = i == 1 ? q.ftype > 0 : i == 2 ? q.amp : q.pitch; const auto a = r.reduced (9, 7).withTrimmedLeft (44);
+        if (! used) { g.setColour (col::dim); g.drawText (i == 1 && module == 0 ? "Off" : i == 3 ? "Flat" : "Original", a, juce::Justification::centred); continue; }
+        auto curve = [&] (juce::Rectangle<float> b, auto fn, juce::Colour k) { juce::Path t; const int N = 90; for (int j = 0; j <= N; ++j) { const float x = (float) j / N, y = b.getBottom() - juce::jlimit (0.f, 1.f, (float) fn (x)) * b.getHeight(); if (j == 0) t.startNewSubPath (b.getX(), y); else t.lineTo (b.getX() + x * b.getWidth(), y); } g.setColour (k); g.strokePath (t, juce::PathStrokeType (1.7f)); };
+        if (i == 1)
+        {
+            auto left = a.withWidth (a.getWidth() * .5f - 6), right = a.withLeft (a.getCentreX() + 6);
+            curve (left, [&] (double x) { const double w = 20 * std::pow (900.0, x) / q.fcut, k = nrsh::Filter::damp (q.freso), d = std::hypot (1 - w * w, k * w), t = q.ftype; double h = (t <= 2 ? 1 : t <= 4 ? w * w : t == 5 ? k * w : std::abs (1 - w * w)) / d; if (t == 2 || t == 4) h *= (t == 2 ? 1 : w * w) / std::hypot (1 - w * w, 1.4 * w); return .7 + 20 * std::log10 (h + 1e-6) / 60; }, accent);
+            curve (right, [&] (double x) { return .5 + q.fenv * q.filterEnv (x * len) / 12; }, accent.withAlpha (.7f)); g.setColour (col::line); g.drawHorizontalLine ((int) right.getCentreY(), right.getX(), right.getRight());
+        }
+        else if (i == 2) { const double rel = juce::jmin (q.arel, (module == 0 ? .9 : .8) * len); curve (a, [&] (double x) { const double t = x * len, z = (len - t) / rel; return q.ampAt (t) * (z >= 1 ? 1 : .5 - .5 * std::cos (3.14159265 * juce::jmax (0.0, z))); }, accent); }
+        else { const double top = juce::jmax (12.0, std::abs (q.p0), std::abs (q.p1), juce::jmax (std::abs (q.p2), std::abs (q.p3))); g.setColour (col::line); g.drawHorizontalLine ((int) a.getCentreY(), a.getX(), a.getRight()); curve (a, [&] (double x) { return .5 + .5 * q.semis (x * len) / top; }, accent); }
+    }
+}
+
 Toggle::Toggle (NightrootProcessor& p, const char* id, const juce::String& t, juce::Colour c) : juce::TextButton (t), att (*p.apvts.getParameter (id), [this] (float v) { setToggleState (v > .5f, juce::dontSendNotification); })
 { setColour (juce::TextButton::buttonOnColourId, c); setWantsKeyboardFocus (false); onClick = [this] { att.setValueAsCompleteGesture (getToggleState() ? 0.f : 1.f); }; att.sendInitialUpdate(); }
 
@@ -182,7 +213,7 @@ void MidiDrag::mouseDrag (const juce::MouseEvent& e)
     if (f.replaceWithData (m.getData(), m.getSize())) juce::DragAndDropContainer::performExternalDragDropOfFiles ({ f.getFullPathName() }, false, this);
 }
 
-NightrootEditor::NightrootEditor (NightrootProcessor& q) : AudioProcessorEditor (q), proc (q), preview (q, "preview", "Preview", col::text), fill (q, "seq_fill", "Fill", col::bass), kMute (q, "kick_mute", "Mute kick", col::kick), bMute (q, "bass_mute", "Mute bass", col::bass), lock (q, "phase_lock", "Phase lock", col::text), mono (q, "mono", "Mono", col::text), scope (q), steps (q), midi (q),
+NightrootEditor::NightrootEditor (NightrootProcessor& q) : AudioProcessorEditor (q), proc (q), preview (q, "preview", "Preview", col::text), fill (q, "seq_fill", "Fill", col::bass), kMute (q, "kick_mute", "Mute kick", col::kick), bMute (q, "bass_mute", "Mute bass", col::bass), lock (q, "phase_lock", "Phase lock", col::text), mono (q, "mono", "Mono", col::text), scope (q), steps (q), midi (q), split (q, "split_outs", "Split outputs", col::text),
     slotAtt (*q.apvts.getParameter ("seq_slot"), [this] (float v) { for (int i = 0; i < 4; ++i) slots[i].setToggleState (i == (int) v, juce::dontSendNotification); steps.bar = 0; steps.repaint(); })
 {
     setLookAndFeel (&look); addAndMakeVisible (page); for (auto* c : std::initializer_list<juce::Component*> { &presets, &root, &prev, &next, &dice, &preview, &fill, &kMute, &bMute, &lock, &mono, &scope, &steps, &midi }) page.addAndMakeVisible (c);
@@ -208,6 +239,14 @@ NightrootEditor::NightrootEditor (NightrootProcessor& q) : AudioProcessorEditor 
         for (auto* id : { "lmode", "lwave", "lhz", "lsync", "lpitch", "ldest", "lamt" }) add (5, id); if (m == 1) { add (5, "pitch"); add (5, "ptime"); }
         const char* names[] { "Main", "A", "B", "C", "D", m == 0 ? "LFO" : "Mod" }; for (int i = 0; i < 6; ++i) { auto& b = f.page[i]; b.setButtonText (names[i]); b.setWantsKeyboardFocus (false); b.setColour (juce::TextButton::buttonOnColourId, c); b.onClick = [this, m, i] { showFmPage (m, i); }; page.addChildComponent (b); }
     }
+    for (int m = 0; m < 2; ++m)
+    {
+        const juce::String pre = m == 0 ? "ksh_" : "bsh_"; const auto c = m == 0 ? col::kick : col::bass; tiles[m] = std::make_unique<ShapeTiles> (proc, m, c); tiles[m]->onPage = [this, m] (int i) { showShapePage (m, i); }; page.addChildComponent (*tiles[m]);
+        auto add = [&] (int pg, std::initializer_list<const char*> ids) { for (auto* id : ids) { shape[m][pg].push_back (std::make_unique<Dial> (proc, (pre + id).toRawUTF8(), false, c)); page.addChildComponent (*shape[m][pg].back()); } };
+        add (0, { "ftype", "fcut", "freso", "ftrack", "fvel", "fenv", "fatt", "fdec", "fsus", "frel" }); add (1, { "aon", "aatt", "adec", "asus", "arel" }); add (2, { "pstart", "patt", "ppeak", "pdec", "psus", "prel", "pend" }); if (m == 1) { add (1, { "asub" }); add (2, { "psub" }); }
+    }
+    split.setTooltip ("Takes kick and bass off the main output when their own outputs are switched on in your DAW."); page.addChildComponent (split); outHint.setFont (font (13.5f)); outHint.setColour (juce::Label::textColourId, col::dim); outHint.setInterceptsMouseClicks (false, false); outHint.setJustificationType (juce::Justification::topLeft);
+    outHint.setText ("Kick and Bass have their own stereo outputs. In your DAW, route them to two tracks. Split outputs then takes them off the main output, so you don't hear them twice.", juce::dontSendNotification); page.addChildComponent (outHint);
     fmHint.setFont (font (14)); fmHint.setColour (juce::Label::textColourId, col::dim); fmHint.setInterceptsMouseClicks (false, false); page.addChildComponent (fmHint);
     const char* names[] { "Kick", "Kick FM", "Bass", "Bass FM", "Sequence", "Motion", "Rumble", "Mix" }; for (int i = 0; i < 8; ++i) { tabs[i].setButtonText (names[i]); tabs[i].setWantsKeyboardFocus (false); tabs[i].setColour (juce::TextButton::buttonOnColourId, i < 2 || i == 6 ? col::kick : i == 2 || i == 3 || i == 5 ? col::bass : col::text); tabs[i].onClick = [this, i] { showTab (i); }; page.addAndMakeVisible (tabs[i]); }
     showTab (0); refreshPreset(); setResizable (true, true); setResizeLimits (720, 640, 1800, 1600); if (auto* c = getConstrainer()) c->setFixedAspectRatio (900.0 / 800.0); setSize (900, 800); startTimerHz (30);
@@ -216,7 +255,11 @@ NightrootEditor::~NightrootEditor() { setLookAndFeel (nullptr); }
 void NightrootEditor::showTab (int t)
 {
     tab = t; for (int i = 0; i < 8; ++i) { tabs[i].setToggleState (i == t, juce::dontSendNotification); for (auto& d : drawer[i]) d->setVisible (i == t); }
-    for (int m = 0; m < 2; ++m) showFmPage (m, fm[m].shown);
+    for (int m = 0; m < 2; ++m) { showFmPage (m, fm[m].shown); showShapePage (m, tiles[m]->shown); } split.setVisible (t == 7); outHint.setVisible (t == 7);
+}
+void NightrootEditor::showShapePage (int m, int pg)
+{
+    const bool on = tab == 2 * m; tiles[m]->shown = pg; tiles[m]->setVisible (on); tiles[m]->repaint(); for (auto& d : drawer[2 * m]) d->setVisible (on && pg == 0); for (int i = 0; i < 3; ++i) for (auto& d : shape[m][i]) d->setVisible (on && pg == i + 1);
 }
 void NightrootEditor::showFmPage (int m, int pg)
 {
@@ -233,6 +276,12 @@ void NightrootEditor::timerCallback()
         if (f.shown == 5) { const bool tempo = val ("lmode") > 1.5f; f.dials[5][2]->setAlpha (tempo ? .35f : 1.f); f.dials[5][3]->setAlpha (tempo ? 1.f : .35f); }
         const juce::String h = val ("mix") <= 0 ? juce::String ("FM amount is at 0, so the operators are silent. Turn it up on the Main page.") : juce::String(); if (fmHint.getText() != h) fmHint.setText (h, juce::dontSendNotification);
     }
+    for (int m = 0; m < 2; ++m)                                       // sections that replace older knobs: dim whichever has no effect
+    {
+        if (tab != 2 * m) continue; tiles[m]->refresh(); const juce::String pre = m == 0 ? "ksh_" : "bsh_"; auto val = [&] (const char* id) { return proc.value ((pre + id).toRawUTF8()); }; const bool flt = val ("ftype") > .5f, amp = val ("aon") > .5f;
+        auto dim = [] (Dial& d, bool off) { d.setAlpha (off ? .35f : 1.f); }; for (size_t i = 1; i < shape[m][0].size(); ++i) dim (*shape[m][0][i], ! flt); for (size_t i = 1; i < shape[m][1].size(); ++i) dim (*shape[m][1][i], ! amp);
+        if (m == 0) for (int i : { 6, 7, 8 }) dim (*drawer[0][(size_t) i], amp); else { for (int i : { 0, 1, 2 }) dim (*drawer[2][(size_t) i], flt); dim (*drawer[2][3], amp); dim (*drawer[2][8], amp && val ("asub") > .5f); dim (*front[3], flt); }
+    }
     { const bool v = (tab == 1 || tab == 3) && (fm[tab / 2].shown == 0); if (fmHint.isVisible() != v) fmHint.setVisible (v); }
     refreshPreset(); const float s = proc.engine.status.step; const bool live = s >= 0; bool rp = live != scope.live; scope.live = live; if (proc.engine.capture.fetch()) { scope.frame = proc.engine.capture.frame(); rp = true; } if (rp) scope.repaint();
     const int n = juce::jmax (1, steps.bars().size()), b = live ? (int) nr::pmod (proc.engine.status.bar, n) : steps.bar; if (s != steps.playhead || b != steps.bar) { steps.playhead = s; steps.bar = b; steps.repaint(); }
@@ -248,5 +297,7 @@ void NightrootEditor::resized()
     auto grid = [] (std::vector<std::unique_ptr<Dial>>& d, int y, int cols) { for (size_t i = 0; i < d.size(); ++i) d[i]->setBounds (20 + (int) i % cols * 107, y + (int) i / cols * 106, 103, 102); };
     for (auto& d : drawer) grid (d, 516, 8);
     for (auto& f : fm) { f.picker->setBounds (20, 512, 560, 64); for (int i = 0; i < 6; ++i) f.page[i].setBounds (592 + i * 48, 530, 45, 28); for (auto& d : f.dials) grid (d, 584, 8); }
+    for (int m = 0; m < 2; ++m) { grid (drawer[2 * m], 584, 8); tiles[m]->setBounds (20, 510, 860, 66); for (auto& d : shape[m]) grid (d, 584, 8); }
+    split.setBounds (460, 636, 120, 30); outHint.setBounds (592, 628, 288, 72);
     fmHint.setBounds (20, 700, 860, 30);
 }

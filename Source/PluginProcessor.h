@@ -45,6 +45,6 @@ private:
     Sound snd; juce::CriticalSection lock;
     gio::Mailbox<nr::Patch> box; std::atomic<float> trim { 1 };
     std::array<std::atomic<float>*, nr::kNumKnobs> raw {}; std::array<std::atomic<float>*, nr::kNumChoices> choice {};
-    std::atomic<bool> resetFlag { false }; psy::InternalTransport internal; bool internalOn = false; int maxBlock = 512; double rate = 48000;
+    std::vector<float> spare; std::atomic<bool> resetFlag { false }; psy::InternalTransport internal; bool internalOn = false; int maxBlock = 512; double rate = 48000;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NightrootProcessor)
 };

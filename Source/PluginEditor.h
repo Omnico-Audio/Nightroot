@@ -57,6 +57,11 @@ struct FmPanel                                                        // one mod
 {
     std::unique_ptr<AlgoPicker> picker; juce::TextButton page[6]; std::vector<std::unique_ptr<Dial>> dials[6]; int shown = 0; const char* prefix = "";
 };
+struct ShapeTiles final : juce::Component, juce::SettableTooltipClient       // Sound, Filter, Amp, Pitch: each tile draws its own curve and opens its page
+{
+    ShapeTiles (NightrootProcessor&, int module, juce::Colour); void paint (juce::Graphics&) override; void mouseDown (const juce::MouseEvent&) override; void refresh();
+    juce::Rectangle<float> tile (int) const; std::function<void (int)> onPage; NightrootProcessor& p; int module, shown = 0; juce::Colour accent; std::array<float, nrsh::kShared> v {}; float len = 90;
+};
 } // namespace ui
 
 class NightrootEditor final : public juce::AudioProcessorEditor, private juce::Timer
@@ -64,13 +69,13 @@ class NightrootEditor final : public juce::AudioProcessorEditor, private juce::T
 public:
     explicit NightrootEditor (NightrootProcessor&); ~NightrootEditor() override;
     void paint (juce::Graphics&) override; void resized() override;
-    void showTab (int); void showFmPage (int module, int page);
+    void showTab (int); void showFmPage (int module, int page); void showShapePage (int module, int page);
     void refreshNow() { timerCallback(); }
 private:
     void timerCallback() override; void refreshPreset();
     NightrootProcessor& proc; ui::Look look; juce::Component page; juce::TooltipWindow tips { this, 600 };
     juce::ComboBox presets, root; juce::TextButton prev { "<" }, next { ">" }, dice { "Dice" }; std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> rootAtt;
     ui::Toggle preview, fill, kMute, bMute, lock, mono; ui::Scope scope; ui::Steps steps; ui::MidiDrag midi;
-    juce::TextButton slots[4], tabs[8]; juce::ParameterAttachment slotAtt; std::vector<std::unique_ptr<ui::Dial>> front, drawer[8]; ui::FmPanel fm[2]; juce::Label fmHint; int tab = 0, shown = -1;
+    juce::TextButton slots[4], tabs[8]; juce::ParameterAttachment slotAtt; std::vector<std::unique_ptr<ui::Dial>> front, drawer[8]; ui::FmPanel fm[2]; std::unique_ptr<ui::ShapeTiles> tiles[2]; std::vector<std::unique_ptr<ui::Dial>> shape[2][3]; ui::Toggle split; juce::Label fmHint, outHint; int tab = 0, shown = -1;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NightrootEditor)
 };

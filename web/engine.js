@@ -35,27 +35,47 @@ function excessCycles(fEnd, cSt, tc, bSt, tb, t) {
   }
   return fEnd * sum;
 }
+const kMaxHz = 16000;
+function envelopeCycles(p, r, t) {   // extra cycles from the pitch envelope, as in Kick.h
+  if (!p.sh.pitch) return 0;
+  const a = p.clickSt * LN2_12, b = p.bodySt * LN2_12, tc = Math.max(0.2, p.clickMs * r) * 1e-3, tb = Math.max(1, p.bodyMs * r) * 1e-3, S = p.sh;
+  const f = x => { const s = a * Math.exp(-x / tc) + b * Math.exp(-x / tb); return Math.min(kMaxHz, p.fEnd * Math.exp(s + shSemis(S, x) * LN2_12)) - p.fEnd * Math.exp(s); };
+  const q = [0, Math.min(S.patt, t), clamp(S.end - S.prel, 0, t), Math.min(S.end, t), t]; if (q[1] > q[2]) { const x = q[1]; q[1] = q[2]; q[2] = x; }
+  let sum = 0; const N = 96;
+  for (let s = 0; s < 4; ++s) {
+    const w = q[s + 1] - q[s]; if (w <= 1e-12) continue;
+    let y = 0; for (let i = 0; i <= N; ++i) { const u = i / N; y += (i === 0 || i === N ? 1 : i % 2 ? 4 : 2) * 3 * u * u * f(q[s] + w * u * u * u); }
+    sum += y * w / (3 * N);
+  }
+  return sum;
+}
 function lockPhase(p, onsetMs, target, tol) {
   const N = excessCycles(p.fEnd, p.clickSt, p.clickMs * 1e-3, p.bodySt, p.bodyMs * 1e-3, -1);
   let e = target - (p.startPhase + p.fEnd * onsetMs * 1e-3 + N);
   e -= Math.floor(e + 0.5);
   e = e > 0 ? Math.max(0, e - tol) : Math.min(0, e + tol);
-  const r = N > 1e-6 ? (N + e) / N : 1;
+  let r = N > 1e-6 ? (N + e) / N : 1;
+  if (p.sh.pitch && N > 1e-6) {
+    const T = onsetMs * 1e-3, D = envelopeCycles(p, 1, T); let g = target - (p.startPhase + p.fEnd * T + N + D); g -= Math.floor(g + 0.5); g = g > 0 ? Math.max(0, g - tol) : Math.min(0, g + tol);
+    const want = N + D + g; let r0 = 1, y0 = -g, r1 = 1 + g / N;
+    let left = 1; for (let i = 0; i < 8 && r1 > 0.7 && r1 < 1.4 && Math.abs(r1 - r0) > 1e-7; ++i) { const y1 = r1 * N + envelopeCycles(p, r1, T) - want, q = (y1 - y0) / (r1 - r0); left = Math.abs(y1); r0 = r1; y0 = y1; if (Math.abs(q) < 1e-6) break; r1 -= y1 / q; }
+    r = left < 0.01 ? r1 : 1;
+  }
   if (r < 0.80 || r > 1.25) return 1;
   p.clickMs *= r; p.bodyMs *= r;
   return r;
 }
 const kickDefaults = () => ({ fEnd: 49, clickSt: 36, clickMs: 3, bodySt: 26, bodyMs: 14, startPhase: 0, lenMs: 89, hold: 0.4, fallDb: 14, fallCurve: 1.2, fadeMs: 12,
   attackMs: 0.1, dipDb: 0, gainDb: 0, harmEnd: 0.75, harmFadeMs: 12, driveDb: 10, toneHz: 700, h2Db: -18, h5TrimDb: -8, tailHold: 0.7, clipDb: 1.5, clipKnee: 0.7, zapHz: 1500, zapTrimDb: -9,
-  levelDb: -15, decayMs: 1.2, toneClickHz: 3000, noiseMix: 0.5, hpHz: 1800, lpHz: 6000, gritDb: 0, variant: 0, fmMix: 0, fm: null });
+  levelDb: -15, decayMs: 1.2, toneClickHz: 3000, noiseMix: 0.5, hpHz: 1800, lpHz: 6000, gritDb: 0, variant: 0, fmMix: 0, fm: null, sh: null });
 function newPlan() {
   const c = []; for (let i = 0; i < kAmp + 2; ++i) c.push(new Float32Array(kOdd));
   return { sr: 48000, bandSr: 48000, f0: 49, a: 0, b: 0, tc: 1, tb: 1, phase0: 0, L: 0, th: 0, fade: 0, attack: 0, harmL: 0, harmFade: 0,
-    zapInv: 1 / 1500, w2: 0, h2: 0, zap: 1, norm: 1, dip: 0, gain: 1, env: new Float32Array(66), c, click: new Float32Array(kClickMax), clickLen: 0, length: 0, fmMix: 0, dg: 1, dgc: 1, dkn: .7, dnorm: 1, fm: null };
+    zapInv: 1 / 1500, w2: 0, h2: 0, zap: 1, norm: 1, dip: 0, gain: 1, env: new Float32Array(66), c, click: new Float32Array(kClickMax), clickLen: 0, length: 0, fmMix: 0, dg: 1, dgc: 1, dkn: .7, dnorm: 1, fm: null, sh: shOff };
 }
 function copyPlan(src, dst) {
   for (const k in src) if (typeof src[k] === 'number') dst[k] = src[k];
-  dst.fm = src.fm; dst.env.set(src.env); for (let i = 0; i < kAmp + 2; ++i) dst.c[i].set(src.c[i]);
+  dst.fm = src.fm; dst.sh = src.sh; dst.env.set(src.env); for (let i = 0; i < kAmp + 2; ++i) dst.c[i].set(src.c[i]);
   dst.click.set(src.click.subarray(0, src.clickLen));
 }
 const SN = (() => { const Q = 32, s = []; for (let q = 0; q < Q; ++q) { const r = new Float64Array(kOdd); for (let n = 0; n < kOdd; ++n) r[n] = Math.sin((2 * n + 1) * (q + 0.5) * TAU / (4 * Q)); s.push(r); } return s; })();
@@ -84,7 +104,7 @@ class KickBuilder {
     k.tc = Math.max(0.2, p.clickMs) * 1e-3; k.tb = Math.max(1, p.bodyMs) * 1e-3;
     k.phase0 = p.startPhase;
     k.L = p.lenMs * 1e-3; k.th = p.hold * k.L; k.attack = p.attackMs * 1e-3; k.dip = 1 - db(-p.dipDb); k.gain = db(p.gainDb);
-    k.fade = Math.min(p.fadeMs * 1e-3, 0.35 * k.L);
+    k.fade = Math.min(p.fadeMs * 1e-3, 0.35 * k.L); k.sh = p.sh; if (k.sh.amp) { k.attack = 0; k.fade = Math.min(k.sh.arel, 0.9 * k.L); }
     k.harmL = p.harmEnd * k.L; k.harmFade = Math.min(p.harmFadeMs * 1e-3, 0.35 * k.harmL);
     k.zap = db(p.zapTrimDb) - 1; k.zapInv = 1 / p.zapHz; k.w2 = 1 / (p.toneHz * p.toneHz); k.h2 = p.h2Db <= -60 ? 0 : db(p.h2Db);
     if (!v || p.fallDb !== L.fallDb || p.fallCurve !== L.fallCurve)
@@ -117,7 +137,7 @@ class KickBuilder {
     const k = this.plan, w = this.w; k.norm = 1; let pk = 1e-9;
     for (let f = k.f0; f < 4000; f *= 2) for (let q = 0; q < 48; ++q) { const we = kWeights(k, f, 0.5e9, w); pk = Math.max(pk, Math.abs(kPartials(k, (q + 0.5) / 96, k.c[kAmp], k.c[kAmp], 0, w, we, 1))); }
     const x = clamp((k.harmL - 0.5 * k.harmFade - k.th) / Math.max(1e-6, k.L - k.th), 0, 1);
-    const lv = Math.min(kAmp, Math.ceil(k.env[Math.trunc(x * 64)] * kAmp));
+    const lv = Math.min(kAmp, Math.ceil((k.sh.amp ? shAmp(k.sh, Math.max(0, k.harmL - 0.5 * k.harmFade)) : k.env[Math.trunc(x * 64)]) * kAmp));
     pk = Math.max(pk, k.c[lv][0]);
     k.norm = 1 / pk;
   }
@@ -152,41 +172,43 @@ class KickBuilder {
   }
 }
 class KickVoice {
-  constructor() { this.k = newPlan(); this.on = false; this.w = new Float64Array(kOdd); this.phase = 0; this.n = 0; this.killLeft = 0; this.killLen = 0; this.fm = new FmVoice(); this.dec = new Decim2(); this.fc = this.fd = this.gc = this.gd = 0; }
+  constructor() { this.k = newPlan(); this.on = false; this.w = new Float64Array(kOdd); this.phase = 0; this.n = 0; this.killLeft = 0; this.killLen = 0; this.fm = new FmVoice(); this.dec = new Decim2(); this.fc = this.fd = this.gc = this.gd = 0; this.filt = new ShapeFilter(); this.ft = 0; }
   start(p, delay) {
     const k = this.k; copyPlan(p, k); this.n = 0; this.d = delay; this.killLeft = this.killLen = 0; this.on = true; this.dt = 1 / k.sr;
     this.phase = k.phase0 + k.f0 * this.d * this.dt + excessCycles(k.f0, k.a / LN2_12, k.tc, k.b / LN2_12, k.tb, this.d * this.dt);
-    const tm = (this.d + 0.5) * this.dt;
+    this.filt.reset(); const tm = (this.d + 0.5) * this.dt;
     this.ec = Math.exp(-tm / k.tc); this.eb = Math.exp(-tm / k.tb);
     this.kc = Math.exp(-this.dt / k.tc); this.kb = Math.exp(-this.dt / k.tb);
     if (k.fmMix > 0) {
       const h = .5 * this.dt, t2 = this.d * this.dt + .5 * h;
       this.fc = Math.exp(-t2 / k.tc); this.fd = Math.exp(-t2 / k.tb); this.gc = Math.exp(-h / k.tc); this.gd = Math.exp(-h / k.tb);
-      this.fm.start(k.fm, this.phase); this.dec.reset(); for (let i = 0; i < 20; ++i) { const a = this.fmGen(), b = this.fmGen(); this.dec.process(a, b); }
+      this.ft = t2; this.fm.start(k.fm, this.phase); this.dec.reset(); for (let i = 0; i < 20; ++i) { const a = this.fmGen(), b = this.fmGen(); this.dec.process(a, b); }
     }
   }
   fmGen() {
-    const k = this.k, h = .5 * this.dt, i0 = k.f0 * h, i1 = i0 * Math.exp(k.a * this.fc + k.b * this.fd); this.fc = this.fc * this.gc + 1e-30; this.fd = this.fd * this.gd + 1e-30;
+    const k = this.k, h = .5 * this.dt, i0 = k.f0 * h, P0 = k.sh.pitch, i1 = Math.min(P0 ? kMaxHz * h : 1e9, i0 * Math.exp(k.a * this.fc + k.b * this.fd + (P0 ? shSemis(k.sh, this.ft) * LN2_12 : 0))); this.ft += h; this.fc = this.fc * this.gc + 1e-30; this.fd = this.fd * this.gd + 1e-30;
     return kCurve(this.fm.next(i1, i0, 1), k.dg, k.dgc, k.dkn) * k.dnorm;
   }
   kill(ms = 2.5) { if (this.on && this.killLen === 0) this.killLeft = this.killLen = Math.max(1, Math.trunc(ms * 1e-3 * this.k.sr)); }
   renderAdd(out, off, num) {
-    const k = this.k, w = this.w, dt = this.dt;
+    const k = this.k, w = this.w, dt = this.dt, sh = k.sh, flt = sh.ftype > 0;
     for (let i = 0; this.on && i < num; ++i) {
       const t = (this.n + this.d) * dt;
-      let y = 0;
+      let y = 0, late = 1;
       if (t < k.L) {
         const uc = k.a * this.ec, ub = k.b * this.eb, rc = dt / k.tc, rb = dt / k.tb;
         const s1 = uc * rc + ub * rb, s2 = uc * rc * rc + ub * rb * rb;
-        const f = k.f0 * Math.exp(uc + ub), fn = f * (1 + 0.5 * s1);
+        let f = k.f0 * Math.exp(uc + ub); if (sh.pitch) f = Math.min(kMaxHz, f * Math.exp(shSemis(sh, t + 0.5 * dt) * LN2_12)); const fn = f * (1 + 0.5 * s1);
         const we = kWeights(k, fn, k.bandSr, w);
         let e = 1;
-        if (t > k.th) { const x = (t - k.th) / (k.L - k.th) * 64, j = Math.trunc(x); e = k.env[j] + (x - j) * (k.env[j + 1] - k.env[j]); }
+        if (sh.amp) e = shAmp(sh, t);
+        else if (t > k.th) { const x = (t - k.th) / (k.L - k.th) * 64, j = Math.trunc(x); e = k.env[j] + (x - j) * (k.env[j + 1] - k.env[j]); }
         const A = e * kAmp, j = Math.min(Math.trunc(A), kAmp);
         y = kPartials(k, this.phase, k.c[j], k.c[j + 1 > kAmp ? kAmp : j + 1], A - j, w, we, cosGate(k.harmL - t, k.harmFade));
-        if (k.fmMix > 0) { const u = this.fmGen(), v = this.fmGen(); y += k.fmMix * (this.dec.process(u, v) - y); }
+        if (k.fmMix > 0) { const u = this.fmGen(), v = this.fmGen(); const o = this.dec.process(u, v); y += k.fmMix * ((sh.amp ? o * e : o) - y); }
         const z = fn * k.zapInv, z4 = z * z * z * z;
-        y *= (1 + k.zap * z4 / (1 + z4)) * cosGate(k.L - t, k.fade);
+        late = cosGate(k.L - t, k.fade); y *= (1 + k.zap * z4 / (1 + z4)) * (flt ? 1 : late);
+        if (flt && (this.n & 7) === 0) this.filt.set(sh.ftype, shCut(sh, t) * (sh.ftrack > 0 ? Math.pow(fn / k.f0, sh.ftrack) : 1), sh.freso, k.sr);
         if (t < k.attack) y *= t / k.attack;
         if (k.dip > 0) { const x = (t - 0.15 * k.L) / (0.3 * k.L); if (x > 0 && x < 1) { const sb = Math.sin(3.141592653589793 * x); y *= 1 - k.dip * sb * sb; } }
         this.phase += f * dt * (1 + (s1 * s1 + s2) * (1 / 24));
@@ -194,6 +216,7 @@ class KickVoice {
         this.ec = this.ec * this.kc + 1e-30; this.eb = this.eb * this.kb + 1e-30;
       }
       if (this.n < k.clickLen) y += k.click[this.n];
+      if (flt) y = t < k.L ? 1.6 * softClip(0.75, this.filt.run(y) / 1.6) * late : 0;
       if (this.killLen) { y *= 0.5 - 0.5 * sinCycles(0.25 + 0.5 * (this.killLen - this.killLeft) / this.killLen + 0.5); if (--this.killLeft <= 0) this.on = false; }
       out[off + i] += y * k.gain;
       if (++this.n >= k.length) this.on = false;
@@ -292,8 +315,8 @@ class Fall {
   at(x) { if (x <= 0) return 1; if (x >= 1) return 0; return Math.abs(this.p) < 1e-4 ? 1 - x : 1 + Math.expm1(-this.p * x) * this.norm; }
 }
 function easeIn(x, w) { if (x <= 0 || w <= 0) return Math.max(x, 0); return (x < w ? x * x / (2 * w) : x - 0.5 * w) / (1 - 0.5 * w); }
-function fitGate(slot, wanted, release, minGap) {
-  const usable = Math.max(slot - minGap, 2), r = Math.max(1, Math.min(release, 0.35 * usable));
+function fitGate(slot, wanted, release, minGap, share = 0.35) {
+  const usable = Math.max(slot - minGap, 2), r = Math.max(1, Math.min(release, share * usable));
   return { gate: Math.max(0, Math.min(wanted, usable - r)), release: r };
 }
 class NoteEnv {
@@ -736,11 +759,44 @@ class FmVoice {
     this.lph += p.linc; if (this.lph >= 1) { this.lph = wrap1(this.lph); this.sh = white(this.lrng); } return y;
   }
 }
-const notePlan = () => ({ f0: 46, midF0: 46, level: 1, envOct: 0, slot: 4800, gate: 3000, rel: 300, slot0: 4800, glideAt: -1, idxScale: 1, midScale: 1, dark: 0, startSub: true, subGate: 3000, subFadeFrom: -1, subFadeLen: 0, slideSt: 0, slideLen: 1, talkDepth: 0, talkPeriod: 1, send: 0, accent: 1, fmDark: .5, t16: 4800 });
+// Filter, amp ADSR and pitch envelope of one note (Shape.h). Times are samples at c.sr.
+const [sFType, sFCut, sFReso, sFTrack, sFVel, sFEnv, sFAtt, sFDec, sFSus, sFRel, sAOn, sAAtt, sADec, sASus, sARel, sPStart, sPAtt, sPPeak, sPDec, sPSus, sPRel, sPEnd] = Array.from({ length: 22 }, (_, i) => i);
+const shAmp = (q, t) => t < q.aatt ? Math.max(0, t) / q.aatt : q.asus + (1 - q.asus) * Math.exp(-5 * (t - q.aatt) / q.adec);
+const shFilterEnv = (q, t) => { const e = t < q.fatt ? Math.max(0, t) / q.fatt : q.fsus + (1 - q.fsus) * Math.exp(-5 * (t - q.fatt) / q.fdec), r = q.end - t; return r >= q.frel ? e : e * Math.max(0, r) / q.frel; };
+const shSemis = (q, t) => { const s = t < q.patt ? q.p0 + (q.p1 - q.p0) * Math.max(0, t) / q.patt : q.p2 + (q.p1 - q.p2) * Math.exp(-5 * (t - q.patt) / q.pdec), r = q.end - t; return r >= q.prel ? s : q.p3 + (s - q.p3) * Math.max(0, r) / q.prel; };
+const shCut = (q, t) => q.fcut * Math.pow(2, q.fenv * shFilterEnv(q, t));
+const shOff = { ftype: 0, amp: false, pitch: false };
+function shapePlan(p, at, c) {
+  const g = i => p[at + i], q = {}, one = c.one || 1, ms = .001 * c.sr; q.end = c.end; q.ftype = stepOf(g(sFType), 7); q.ftrack = g(sFTrack);
+  q.fcut = g(sFCut) * Math.pow(2, -(2 * c.dark - 1) - g(sFVel) * (1 - c.accent)) * Math.pow(c.key, q.ftrack); q.freso = g(sFReso); q.fenv = g(sFEnv) + c.envOct;
+  q.fatt = Math.max(one, g(sFAtt) * ms); q.fdec = Math.max(one, g(sFDec) * ms); q.fsus = g(sFSus); q.frel = Math.max(one, g(sFRel) * ms);
+  q.amp = g(sAOn) > .5; q.aatt = Math.max(one, g(sAAtt) * ms); q.adec = Math.max(one, g(sADec) * ms); q.asus = clamp(g(sASus) + .4 * (c.depth - .5), 0, 1); q.arel = Math.max(one, g(sARel) * ms);
+  q.p0 = g(sPStart); q.p1 = g(sPPeak); q.p2 = g(sPSus); q.p3 = g(sPEnd); q.patt = Math.max(one, g(sPAtt) * ms); q.pdec = Math.max(one, g(sPDec) * ms); q.prel = clamp(g(sPRel) * ms, one, Math.max(one, .9 * c.end));
+  q.pitch = q.p0 !== 0 || q.p1 !== 0 || q.p2 !== 0 || q.p3 !== 0; return q;
+}
+class ShapeFilter {
+  constructor() { this.a = new Svf(); this.b = new Svf(); this.type = 0; }
+  reset() { this.a.reset(); this.b.reset(); }
+  set(t, f, reso, fs) { this.type = t; f = clamp(f, 20, .42 * fs); this.a.set(f, 2 - 1.9 * reso, fs); if (t === 2 || t === 4) this.b.set(f, 1.4, fs); }
+  run(x) {
+    const a = this.a, b = this.b, t = this.type; if (t === 0) return x; a.run(x);
+    if (t === 1) return a.lo; if (t === 2) { b.run(a.lo); return b.lo; }
+    if (t === 3) return x - a.k * a.bp - a.lo; if (t === 4) { const h = x - a.k * a.bp - a.lo; b.run(h); return h - b.k * b.bp - b.lo; }
+    return t === 5 ? a.k * a.bp : x - a.k * a.bp;
+  }
+  static phase(t, f, cut, reso, fs) {
+    if (t === 0) return 0; const x = Math.tan(.5 * TAU * f / fs) / Math.tan(.5 * TAU * clamp(cut, 20, .42 * fs) / fs), k = 2 - 1.9 * reso;
+    let y = -Math.atan2(k * x, 1 - x * x); if (t === 2 || t === 4) y -= Math.atan2(1.4 * x, 1 - x * x);
+    if (t === 3) y += .5 * TAU; if (t === 5) y += .25 * TAU; if (t === 6 && x > 1) y += .5 * TAU;
+    return y / TAU;
+  }
+}
+const notePlan = () => ({ mGate: 3000, mRel: 300, sh: shOff,  f0: 46, midF0: 46, level: 1, envOct: 0, slot: 4800, gate: 3000, rel: 300, slot0: 4800, glideAt: -1, idxScale: 1, midScale: 1, dark: 0, startSub: true, subGate: 3000, subFadeFrom: -1, subFadeLen: 0, slideSt: 0, slideLen: 1, talkDepth: 0, talkPeriod: 1, send: 0, accent: 1, fmDark: .5, t16: 4800 });
 class SubVoice {
   constructor() { this.o = new SubPartials(); this.env = new NoteEnv(); this.on = false; this.w = new Float64Array(9); }
   start(n, frac, q, p, m, sr) {
-    const o = this.o; o.setFreq(q.f0, sr); o.noteOn(0, frac);
+    const o = this.o; this.sh = q.sh; this.amp = q.sh.amp && p[P.bsh_asub] > .5; this.bend = q.sh.pitch && p[P.bsh_psub] > .5; this.f0 = q.f0; this.rate = sr; this.t0 = n - frac;
+    o.setFreq(this.bend ? q.f0 * Math.pow(2, shSemis(q.sh, frac) / 12) : q.f0, sr); o.noteOn(0, frac);
     const h = [1, dB(p[P.sub_h2Db]), dB(p[P.sub_h3Db] - q.dark * 3), dB(p[P.sub_h4Db] - q.dark * 8)];
     let e = 0, cnt = 0; const w = this.w; w.fill(0);
     for (let i = 0; i < 9; ++i) { o.a[i] = i < 4 ? h[i] : 0; const f = (i + 1) * q.f0; if (i >= 1 && f >= 200 && f <= 420) { w[i] = Math.pow(10, -6 * Math.log2(f / 200) / 20); e += o.a[i] * o.a[i]; cnt++; } }
@@ -756,8 +812,9 @@ class SubVoice {
   next(n) {
     if (!this.on) return 0;
     if (this.env.finished(n)) { this.on = false; return 0; }
+    const t = n - this.t0; if (this.bend && (Math.trunc(t + .5) & 7) === 0) this.o.setFreq(Math.min(4000, this.f0 * Math.pow(2, shSemis(this.sh, t + 4) / 12)), this.rate);
     const y = this.o.next();
-    let v = this.ceil * softClip(0.7, y * this.lev * this.drive * this.env.body(n) / this.ceil) * this.makeup * this.acc * this.env.gate(n);
+    let v = this.ceil * softClip(0.7, y * this.lev * this.drive * (this.amp ? shAmp(this.sh, t) : this.env.body(n)) / this.ceil) * this.makeup * this.acc * this.env.gate(n);
     if (this.fadeFrom >= 0) v *= raisedCos((n - this.fadeFrom) / this.fadeLen);
     return v;
   }
@@ -765,10 +822,10 @@ class SubVoice {
 const AP_FC = [120, 211, 370, 650, 1140, 2000];
 const white = s => { s.v = (s.v ^ (s.v << 13)) >>> 0; s.v = (s.v ^ (s.v >>> 17)) >>> 0; s.v = (s.v ^ (s.v << 5)) >>> 0; return s.v * (2 / 4294967296) - 1; };
 class MidVoice {
-  constructor() { this.fm = new FmVoice(); this.fmMix = 0; this.saw = new BassSaw(); this.lad = new LadderNL(); this.cut = new CutoffEnv(); this.lp = new Biquad(); this.pickHp = new Biquad(); this.pre = new HP4(); this.post = new HP4();
+  constructor() { this.sh = shOff; this.filt = new ShapeFilter(); this.t0 = 0; this.fm = new FmVoice(); this.fmMix = 0; this.saw = new BassSaw(); this.lad = new LadderNL(); this.cut = new CutoffEnv(); this.lp = new Biquad(); this.pickHp = new Biquad(); this.pre = new HP4(); this.post = new HP4();
     this.sideHp = new HP4(); this.dec2 = new Decim2(); this.env = new NoteEnv(); this.send = 0; this.slideSt = 0; this.slideLen = 16; this.talkDepth = 0; this.talkPeriod = 16; this.apc = new Float64Array(6); this.apz = new Float64Array(6); this.rng = { v: 1 }; this.prng = { v: 1 }; this.on = false; this.probe = null; }
   start(n, frac, q, p, m, hostSr, gainCal, preCal) {
-    const sr = this.sr = hostSr, os = this.os = 2 * sr;
+    const sr = this.sr = hostSr, os = this.os = 2 * sr, sh = this.sh = q.sh; this.t0 = n - frac; this.filt.reset();
     this.saw.setFreq(q.midF0 * Math.pow(2, q.slideSt / 12), os); this.saw.setShape(p[P.mid_hollow], 0.5); this.saw.setRemoveH1(1); this.saw.noteOn(1 - .0022 * q.midF0, frac * 2);
     this.pmMix = p[P.mid_pm]; this.inc = q.midF0 * Math.pow(2, q.slideSt / 12) / os; this.car = p[P.mid_car]; this.mod = p[P.mid_mod]; this.pc = wrap1(frac * 2 * this.inc * this.car); this.pm = wrap1(frac * 2 * this.inc * this.mod);
     this.idx = m.pmIndex * q.idxScale / TAU; this.idxSus = p[P.mid_indexSus]; this.idxDec = Math.exp(-1 / (p[P.mid_indexMs] * .001 * os)); this.ie = 1;
@@ -778,15 +835,15 @@ class MidVoice {
     const kt = Math.pow(2, p[P.mid_keytrack] * Math.log2(q.midF0 / 46.25));
     const dec = p[P.mid_decMs] * .001 * os, oct = Math.max(0, p[P.mid_envOct] + q.envOct);
     this.cut.start(0, frac * 2, m.bassCutoffHz * kt, oct, dec, p[P.mid_envCurve], p[P.mid_envSus], cutoffGrid(dec, p[P.mid_envCurve], oct));
-    this.lp.set(false, m.midPostLpHz, .70710678, os); this.lp.reset(); this.pre.set(q.midF0 * 1.5, os); this.pre.reset();
+    this.lp.set(false, sh.ftype > 0 ? 14000 * Math.min(1, m.midPostLpHz / p[P.mid_lpHz]) : m.midPostLpHz, .70710678, os); this.lp.reset(); this.pre.set(q.midF0 * 1.5, os); this.pre.reset();
     this.post.set(q.midF0 * p[P.mid_hpRatio], sr); this.post.reset(); this.dec2.reset();
     this.dg = dB(p[P.mid_driveDb]) * preCal; this.gain = gainCal * dB(m.midDb) * dB(p[P.sub_db]) * .70710678 * q.level * q.midScale;
     this.glideAt = q.glideAt >= 0 ? 2 * q.glideAt : -1; this.glideLen = 2 * p[P.mid_slideMs] * .001 * sr; this.f0m = q.midF0; this.k = 0;
     this.slideSt = q.slideSt; this.slideLen = Math.max(16, q.slideLen); this.talkDepth = q.talkDepth; this.talkPeriod = Math.max(16, q.talkPeriod); this.send = q.send;
     this.pickG = dB(p[P.pick_db]) * dB(p[P.sub_db]) * q.level * q.midScale * q.midScale; this.pickD = Math.exp(-1 / (p[P.pick_ms] * .001 * sr)); this.pickHp.set(true, 1400, .7, sr); this.pickHp.reset(); this.prng.v = 0x9E3779B9;
     const t16 = q.slot0, s = { attack: m.bassAttackMs * .001 * sr, hold: m.bassHoldT16 * t16, decay: p[P.amp_decay] * t16, sustain: m.bassSustain, curve: p[P.amp_curve], attPow: p[P.amp_attPow], corner: 0.02 };
-    this.env.startBass(n, frac, s, { gate: q.gate, release: q.rel });
-    this.fmMix = p[P.bfm_mix]; if (this.fmMix > 0) this.fm.start(fmPlan(p, P.bfm_mix, { os, f0: q.midF0, t16: 2 * q.t16, end: 2 * (q.gate + q.rel), accent: q.accent, idx: q.idxScale, dark: q.fmDark, depth: .5, bass: true }), frac * 2 * this.inc);
+    this.env.startBass(n, frac, s, { gate: q.mGate, release: q.mRel });
+    this.fmMix = p[P.bfm_mix]; if (this.fmMix > 0) this.fm.start(fmPlan(p, P.bfm_mix, { os, f0: q.midF0, t16: 2 * q.t16, end: 2 * (q.mGate + q.mRel), accent: q.accent, idx: q.idxScale, dark: q.fmDark, depth: .5, bass: true }), frac * 2 * this.inc);
     this.width = p[P.width];
     for (let i = 0; i < 6; ++i) { const t = Math.tan(TAU * .5 * AP_FC[i] / sr); this.apc[i] = (t - 1) / (t + 1); this.apz[i] = 0; }
     this.sideHp.lr = false; this.sideHp.set(200, sr); this.sideHp.reset();
@@ -797,7 +854,7 @@ class MidVoice {
   next(n, side) {
     if (!this.on) return 0;
     if (this.env.finished(n)) { this.on = false; return 0; }
-    const a = this.gen(), b = this.gen(), e = this.env.body(n) * this.env.gate(n);
+    const a = this.gen(), b = this.gen(), e = (this.sh.amp ? shAmp(this.sh, n - this.t0) : this.env.body(n)) * this.env.gate(n);
     const y = this.post.run(this.dec2.process(a, b)) * this.gain;
     let s = y; for (let i = 0; i < 6; ++i) { const v = this.apc[i] * s + this.apz[i]; this.apz[i] = s - this.apc[i] * v; s = v; }
     side.v += this.width * this.sideHp.run(s) * e;
@@ -805,11 +862,12 @@ class MidVoice {
     return y * e + pk * this.env.gate(n);
   }
   gen() {
-    const k = this.k;
-    if ((Math.trunc(k) & 15) === 0 && ((this.glideAt >= 0 && k >= this.glideAt) || (this.slideSt !== 0 && k <= this.slideLen + 16))) {
+    const k = this.k, sh = this.sh;
+    if ((Math.trunc(k) & 15) === 0 && ((this.glideAt >= 0 && k >= this.glideAt) || (this.slideSt !== 0 && k <= this.slideLen + 16) || sh.pitch)) {
       let e = 0; if (this.glideAt >= 0 && k >= this.glideAt) e += raisedCos((k - this.glideAt) / this.glideLen);
       if (this.slideSt !== 0) e += this.slideSt / 12 * (1 - raisedCos(k / this.slideLen));
-      const f = this.f0m * Math.pow(2, e); this.inc = f / this.os; this.saw.setFreq(f, this.os);
+      if (sh.pitch) e += shSemis(sh, .5 * k + 4) / 12;
+      const f = Math.min(sh.pitch ? .2 * this.os : 1e9, this.f0m * Math.pow(2, e)); this.inc = f / this.os; this.saw.setFreq(f, this.os);
     }
     let lfo = 0; if (this.talkDepth > 0) lfo = .5 - .5 * sinCycle(wrap1(k / this.talkPeriod + .25));
     let x = (1 - this.pmMix) * this.saw.next();
@@ -821,13 +879,19 @@ class MidVoice {
     if (this.noise > 0) x += this.noise * white(this.rng);
     if (this.fmMix > 0) x += this.fmMix * (.7 * this.fm.next(this.inc, this.inc, 1 + .25 * this.talkDepth * lfo) - x);
     x = this.pre.run(x);
-    this.lad.setCutoff(this.talkDepth > 0 ? this.cut.at(Math.trunc(k)) * Math.pow(2, this.talkDepth * lfo) : this.cut.at(Math.trunc(k)), this.os); let y = this.lad.process(x);
+    let y;
+    if (sh.ftype > 0) {
+      if ((Math.trunc(k) & 15) === 0) this.filt.set(sh.ftype, shCut(sh, .5 * k) * (this.talkDepth > 0 ? Math.pow(2, this.talkDepth * lfo) : 1), sh.freso, this.os);
+      y = this.filt.run(x);
+    }
+    else { this.lad.setCutoff(this.talkDepth > 0 ? this.cut.at(Math.trunc(k)) * Math.pow(2, this.talkDepth * lfo) : this.cut.at(Math.trunc(k)), this.os); y = this.lad.process(x); }
     if (this.probe) this.probe.v = Math.max(this.probe.v, Math.abs(y));
     y = this.lp.run(Math.tanh(this.dg * y)); this.k = k + 1;
     return y;
   }
-  static calibrate(p, m, f0) {
-    const v = new MidVoice(), q = notePlan(), srL = 48000; q.f0 = q.midF0 = f0; q.rel = 100; q.slot = q.slot0 = .1 * srL; q.gate = .09 * srL;
+  static calibrate(p, m, f0, open) {
+    const v = new MidVoice(), q = notePlan(), srL = 48000; q.f0 = q.midF0 = f0; q.rel = 100; q.slot = q.slot0 = .1 * srL; q.gate = q.mGate = .09 * srL; q.mRel = q.rel;
+    if (open) q.sh = { ftype: 1, fcut: 18000, freso: 0, ftrack: 0, fenv: 0, fatt: 1, fdec: 1, fsus: 0, frel: 1, end: 1e9, amp: false, pitch: false };
     v.start(0, 0, q, p, m, srL, 1, 1);
     const pk = { v: 1e-6 }; v.start(0, 0, q, p, m, srL, 1, 1); v.probe = pk;
     const n = Math.trunc(.07 * srL); for (let i = 0; i < n; ++i) { v.gen(); v.gen(); }
@@ -950,13 +1014,13 @@ function macroBase(p) {
 // Level calibration of the bass mid from the preset's own values (Engine::finishPatch).
 function finishPatch(patch) {
   const p = patch.p, m = { bassCutoffHz: p[P.mid_cutHz], midPostLpHz: p[P.mid_lpHz], pmIndex: p[P.mid_index], bassAttackMs: p[P.amp_attMs], bassSustain: p[P.amp_sustain], bassHoldT16: p[P.amp_hold], midDb: 0 };
-  Object.assign(patch, MidVoice.calibrate(p, m, 440 * Math.pow(2, (p[P.root] - 69) / 12)));
+  const f0 = 440 * Math.pow(2, (p[P.root] - 69) / 12), o = MidVoice.calibrate(p, m, f0, true); Object.assign(patch, MidVoice.calibrate(p, m, f0), { calG2: o.calG, calP2: o.calP });
   return patch;
 }
 // slots: [{home, turns}] text; returns a patch ready for setPatch (after finishPatch)
 function makePatch(values, style, row, slots, seed = 1) {
   const p = Float32Array.from(values), g = slots.map(s => ({ home: parseBars(s.home) || [], turn: parseBars(s.turns) || [], style, row, seed }));
-  return { p, g, calG: 1, calP: 1 };
+  return { p, g, calG: 1, calP: 1, calG2: 1, calP2: 1 };
 }
 
 const SCOPE_COLS = 384;
@@ -1067,12 +1131,14 @@ class Engine {
       const os = 2 * this.sr; k.fm = fmPlan(p, P.kfm_mix, { os, f0: k.fEnd, t16: 2 * this.t16, end: len * .001 * os, accent: k.gainDb < 0 ? .4 : 1, idx: 1, dark: live.darkness, depth: live.depth, bass: false });
       if (overlap) { k.fm.idxEnd = Math.min(ownMs, len) * .001 * os; k.fm.idxFade = .012 * os; }
     }
-    let loss = 0, scale = 1; const target = live.phaseTrim / 360;
+    k.sh = shapePlan(p, P.ksh_ftype, { sr: 1, one: 1e-5, end: len * .001, accent: k.gainDb < 0 ? .4 : 1, dark: live.darkness, depth: live.depth, key: 1, envOct: 0 });
+    const onset = Math.min(ownMs, W) * 1e-3, turn = k.sh.ftype > 0 ? ShapeFilter.phase(k.sh.ftype, k.fEnd, shCut(k.sh, Math.min(onset, len * 1e-3)), k.sh.freso, this.sr) : 0;
+    let loss = 0, scale = 1; const target = live.phaseTrim / 360 - turn;
     if (live.lock) scale = lockPhase(k, W, target, overlap ? .04 : .10);
-    { const N = excessCycles(k.fEnd, k.clickSt, k.clickMs * 1e-3, k.bodySt, k.bodyMs * 1e-3, -1); let d = k.fEnd * Math.min(ownMs, W) * 1e-3 + N - target; d -= Math.floor(d + .5);
+    { const N = excessCycles(k.fEnd, k.clickSt, k.clickMs * 1e-3, k.bodySt, k.bodyMs * 1e-3, -1) + envelopeCycles(k, 1, onset); let d = k.fEnd * Math.min(ownMs, W) * 1e-3 + N - target; d -= Math.floor(d + .5);
       if (overlap) loss = 20 * Math.log10(Math.max(.05, Math.abs(Math.cos(TAU * .5 * d)))); }
     if (!e.mute && !live.kickMute) {
-      this.kick.trigger(k, 0); this.kickGateEnd = this.now + e.s + len * .001 * this.sr; this.kickFade = Math.min(k.fadeMs, .35 * len) * .001 * this.sr; this.kickOverlap = overlap;
+      this.kick.trigger(k, 0); this.kickGateEnd = this.now + e.s + len * .001 * this.sr; this.kickFade = (k.sh.amp ? Math.min(k.sh.arel * 1e3, .9 * len) : Math.min(k.fadeMs, .35 * len)) * .001 * this.sr; this.kickOverlap = overlap;
       if (own < kBarTicks && (ownMs - len) * .001 * this.sr < .040 * this.sr) this.rumShut = Math.max(this.rumShut, this.now + e.s + (ownMs + 2) * .001 * this.sr);
       Object.assign(this.status, { kickMs: len, gapMs: own >= kBarTicks ? 999 : ownMs - len, lossDb: loss, scale });
     }
@@ -1105,6 +1171,8 @@ class Engine {
     q.level = Math.pow(10, lev / 20); q.accent = note.accent === SOFT ? .6 : note.accent === GHOST ? .3 : 1; q.fmDark = this.live.darkness; q.t16 = this.t16;
     const next = this.nextEvent(e.t) * tk; q.slot = next; q.rel = p[P.amp_relMs] * .001 * sr;
     const g = fitGate(next, m.bassGate * Math.max(.3, gateMul) * note.len * tk, q.rel, .003 * sr); q.gate = g.gate; q.rel = g.release;
+    q.mGate = q.gate; q.mRel = q.rel;
+    if (p[P.bsh_aon] > .5) { const r = fitGate(next, m.bassGate * Math.max(.3, gateMul) * note.len * tk, Math.max(1, p[P.bsh_arel] * .001 * sr), .003 * sr, .8); q.mGate = r.gate; q.mRel = r.release; if (p[P.bsh_asub] > .5) { q.gate = r.gate; q.rel = r.release; } }
     q.dark = Math.max(0, 2 * live.darkness - 1);
     q.slot0 = Math.min(this.t16, Math.max(next, .4 * this.t16)); q.subGate = q.gate;
     if (note.glideTick >= 0) q.glideAt = (note.glideTick - note.tick) * tk;
@@ -1124,8 +1192,9 @@ class Engine {
       q.envOct += 1.5 * dp * v; q.idxScale *= 1 + .8 * dp * (v - .5); q.midScale = dB(2 * dp * (v - .5));
     }
     q.idxScale *= 1 + .5 * live.morph * phs; q.midScale *= dB(3 * live.morph * phs - 10 * (live.darkness - .5));
+    q.sh = shapePlan(p, P.bsh_ftype, { sr, end: q.mGate + q.mRel, accent: q.accent, dark: live.darkness, depth: live.depth, key: q.midF0 / 46.25, envOct: q.envOct });
     if (q.startSub) { this.sub[this.si].choke(abs, .002 * sr); this.si ^= 1; this.sub[this.si].start(abs, e.f, q, p, m, sr); if (next - q.subGate - q.rel < .040 * sr) this.rumShut = Math.max(this.rumShut, abs + next + .002 * sr); }
-    this.mid[this.mi].choke(abs, .002 * sr); this.mi ^= 1; this.mid[this.mi].start(abs, e.f, q, p, m, sr, this.patch.calG, this.patch.calP);
+    this.mid[this.mi].choke(abs, .002 * sr); this.mi ^= 1; this.mid[this.mi].start(abs, e.f, q, p, m, sr, q.sh.ftype > 0 ? this.patch.calG2 : this.patch.calG, q.sh.ftype > 0 ? this.patch.calP2 : this.patch.calP);
   }
   render(a, b) {
     if (b <= a) return;
@@ -1156,6 +1225,6 @@ class Engine {
     }
   }
 }
-return { P, ALGO, Engine, Transport, finishPatch, makePatch, parseBars, resolveBar, genSettings, nextSeed, defaultLive, kBarTicks };
+return { P, ALGO, Engine, Transport, finishPatch, makePatch, parseBars, resolveBar, genSettings, nextSeed, defaultLive, kBarTicks, shapePlan, shAmp, shSemis, shFilterEnv };
 }
 if (typeof module !== 'undefined') module.exports = NightrootEngine;

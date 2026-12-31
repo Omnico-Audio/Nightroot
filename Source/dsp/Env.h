@@ -37,10 +37,10 @@ inline double easeIn (double x, double w) noexcept
 struct Times { double gate = 0, release = 0; };   // gate = fade start; both in samples
 
 // Fits fade and gate into a slot: silence starts at least minGap before the next onset.
-inline Times fitGate (double slot, double gateWanted, double release, double minGap) noexcept
+inline Times fitGate (double slot, double gateWanted, double release, double minGap, double share = 0.35) noexcept
 {
     const double usable = std::max (slot - minGap, 2.0);
-    const double r = std::max (1.0, std::min (release, 0.35 * usable));
+    const double r = std::max (1.0, std::min (release, share * usable));
     return { std::max (0.0, std::min (gateWanted, usable - r)), r };
 }
 

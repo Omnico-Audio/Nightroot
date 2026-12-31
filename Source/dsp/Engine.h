@@ -11,6 +11,7 @@
 #include "Osc.h"
 #include "Pattern.h"
 #include "Scope.h"
+#include "Shape.h"
 #include <vector>
 
 namespace nr {
@@ -34,13 +35,16 @@ struct HP4 { Biquad a, b; bool lr = true;
 
 using Params = std::array<float, kNumP>;
 constexpr int kSlots = 4;
-struct Patch { Params p {}; Groove g[kSlots]; double calG = 1, calP = 1; };   // build with finishPatch(); knobs are laid over p by setKnob()
+struct Patch { Params p {}; Groove g[kSlots]; double calG = 1, calP = 1, calG2 = 1, calP2 = 1; };   // build with finishPatch(); knobs are laid over p by setKnob()
+
+struct Outs { float* kl = nullptr; float* kr = nullptr; float* bl = nullptr; float* br = nullptr; };   // separate kick and bass outputs, at mix level, before the safety limiter
 
 struct Live                                                       // continuous controls, read every block
 {
     float darkness = .5f, depth = .5f, intoBass = 0, roll = 1, kickGain = 1, bassGain = 1, out = 0.5f, phaseTrim = 0;
     float morph = .3f; int slot = 0, barPhaseTicks = 0;
     bool lock = true, mono = false, kickMute = false, bassMute = false, fill = false;
+    bool mainKick = true, mainBass = true;                        // false: that part has its own output and leaves the main one
 };
 
 // ================================ bass ==========================================================
@@ -49,7 +53,7 @@ struct NotePlan
     double f0 = 46, midF0 = 46, level = 1, envOct = 0, slot = 4800, gate = 3000, rel = 300;   // samples at host rate
     double slot0 = 4800, glideAt = -1; double idxScale = 1, midScale = 1, dark = 0; bool startSub = true; double subGate = 3000;
     double subFadeFrom = -1, subFadeLen = 0;                      // overlap mode: sub enters as the kick's gate closes
-    double slideSt = 0, slideLen = 1, talkDepth = 0, talkPeriod = 1, send = 0; double accent = 1, fmDark = .5, t16 = 4800;   // slide from the previous note, in-note wobble, echo send
+    double slideSt = 0, slideLen = 1, talkDepth = 0, talkPeriod = 1, send = 0; double accent = 1, fmDark = .5, t16 = 4800, mGate = 3000, mRel = 300; nrsh::Plan sh;   // slide from the previous note, in-note wobble, echo send
 };
 
 class SubVoice
@@ -57,7 +61,8 @@ class SubVoice
 public:
     void start (int64_t n, double frac, const NotePlan& q, const Params& p, const psy::MacroTargets& m, double sr)
     {
-        o.setFreq (q.f0, sr); o.noteOn (0, frac);
+        sh = q.sh; sh.amp = sh.amp && p[p_bsh_asub] > .5f; sh.pitch = sh.pitch && p[p_bsh_psub] > .5f; f0 = q.f0; rate = sr; t0 = (double) n - frac;
+        o.setFreq (sh.pitch ? f0 * std::exp2 (sh.semis (frac) / 12) : q.f0, sr); o.noteOn (0, frac);
         const double h[4] { 1, dB (p[p_sub_h2Db]), dB (p[p_sub_h3Db] - q.dark * 3), dB (p[p_sub_h4Db] - q.dark * 8) };   // harmonic 2 and the fundamental never move
         double e = 0; int cnt = 0; double w[9] {};
         for (int i = 0; i < 9; ++i) { o.a[i] = i < 4 ? h[i] : 0; const double f = (i + 1) * q.f0;
@@ -77,15 +82,16 @@ public:
     {
         if (! on) return 0;
         if (env.finished (n)) { on = false; return 0; }
+        const double t = (double) n - t0; if (sh.pitch && ((int) (t + .5) & 7) == 0) o.setFreq (std::min (4000.0, f0 * std::exp2 (sh.semis (t + 4) / 12)), rate);
         double h1 = 0; const double y = o.next (h1) + h1; h1 = 0;
         static const psy34::SoftClip sc { 0.7 };
-        double v = ceil * sc.f (y * lev * drive * env.body (n) / ceil) * makeup * acc * env.gate (n);
+        double v = ceil * sc.f (y * lev * drive * (sh.amp ? sh.ampAt (t) : env.body (n)) / ceil) * makeup * acc * env.gate (n);
         if (fadeFrom >= 0) v *= psyenv::raisedCos (((double) n - fadeFrom) / fadeLen);
         return v;
     }
     bool on = false;
 private:
-    psy32::SubPartials<9> o; psyenv::NoteEnv env; double lev = 1, makeup = 1, acc = 1, drive = 1, ceil = 1, fadeFrom = -1, fadeLen = 1;
+    nrsh::Plan sh; double f0 = 46, rate = 48000, t0 = 0; psy32::SubPartials<9> o; psyenv::NoteEnv env; double lev = 1, makeup = 1, acc = 1, drive = 1, ceil = 1, fadeFrom = -1, fadeLen = 1;
 };
 
 class MidVoice
@@ -94,7 +100,7 @@ public:
     // gainCal and preCal come from calibrate()
     void start (int64_t n, double frac, const NotePlan& q, const Params& p, const psy::MacroTargets& m, double hostSr, double gainCal, double preCal)
     {
-        sr = hostSr; os = 2 * sr; n0 = n;
+        sr = hostSr; os = 2 * sr; n0 = n; sh = q.sh; t0 = (double) n - frac; filt.reset();
         saw.setFreq (q.midF0 * std::exp2 (q.slideSt / 12), os); saw.setShape (p[p_mid_hollow], 0.5); saw.setRemoveH1 (1); saw.noteOn (1 - .0022 * q.midF0, frac * 2);   // first edge 2.2 ms after the onset, whatever the note (reports 08, 50)
         pmMix = p[p_mid_pm]; inc = q.midF0 * std::exp2 (q.slideSt / 12) / os; car = p[p_mid_car]; mod = p[p_mid_mod]; pc = wrapC (frac * 2 * inc * car); pm = wrapC (frac * 2 * inc * mod);
         idx = m.pmIndex * q.idxScale / kTau; idxSus = p[p_mid_indexSus]; idxDec = std::exp (-1 / (p[p_mid_indexMs] * .001 * os)); ie = 1;
@@ -104,7 +110,7 @@ public:
         const double kt = std::exp2 (p[p_mid_keytrack] * std::log2 (q.midF0 / 46.25));
         const double dec = p[p_mid_decMs] * .001 * os, oct = std::max (0.0, p[p_mid_envOct] + q.envOct);
         cut.start (0, frac * 2, m.bassCutoffHz * kt, oct, dec, p[p_mid_envCurve], p[p_mid_envSus], psyenv::cutoffGrid (dec, p[p_mid_envCurve], oct));
-        lp.set (false, m.midPostLpHz, .70710678, os); lp.reset(); pre.set (q.midF0 * 1.5, os); pre.reset();
+        lp.set (false, sh.ftype > 0 ? 14000.0 * std::min (1.0, (double) m.midPostLpHz / p[p_mid_lpHz]) : (double) m.midPostLpHz, .70710678, os); lp.reset(); pre.set (q.midF0 * 1.5, os); pre.reset();
         post.set (q.midF0 * p[p_mid_hpRatio], sr); post.reset(); dec2.reset();
         dg = dB (p[p_mid_driveDb]) * preCal; gain = gainCal * dB (m.midDb) * dB (p[p_sub_db]) * .70710678 * q.level * q.midScale;
         glideAt = q.glideAt >= 0 ? 2 * q.glideAt : -1; glideLen = 2 * p[p_mid_slideMs] * .001 * sr; f0m = q.midF0; k = 0;
@@ -112,8 +118,8 @@ public:
         pickG = dB (p[p_pick_db]) * dB (p[p_sub_db]) * q.level * q.midScale * q.midScale; pickD = std::exp (-1 / (p[p_pick_ms] * .001 * sr)); pickHp.set (true, 1400, .7, sr); pickHp.reset(); prng = 0x9E3779B9u;
         psyenv::BassShape s; const double t16 = q.slot0;
         s.attack = m.bassAttackMs * .001 * sr; s.hold = m.bassHoldT16 * t16; s.decay = p[p_amp_decay] * t16; s.sustain = m.bassSustain; s.curve = p[p_amp_curve]; s.attPow = p[p_amp_attPow];
-        env.startBass (n, frac, s, { q.gate, q.rel });
-        fmMix = p[p_bfm_mix]; if (fmMix > 0) { nrfm::Context c; c.os = os; c.f0 = q.midF0; c.t16 = 2 * q.t16; c.end = 2 * (q.gate + q.rel); c.accent = q.accent; c.idx = q.idxScale; c.dark = q.fmDark; c.bass = true; fm.start (nrfm::makePlan (&p[p_bfm_mix], c), frac * 2 * inc); }
+        env.startBass (n, frac, s, { q.mGate, q.mRel });
+        fmMix = p[p_bfm_mix]; if (fmMix > 0) { nrfm::Context c; c.os = os; c.f0 = q.midF0; c.t16 = 2 * q.t16; c.end = 2 * (q.mGate + q.mRel); c.accent = q.accent; c.idx = q.idxScale; c.dark = q.fmDark; c.bass = true; fm.start (nrfm::makePlan (&p[p_bfm_mix], c), frac * 2 * inc); }
         width = p[p_width];
         static constexpr double fc[6] { 120, 211, 370, 650, 1140, 2000 };
         for (int i = 0; i < 6; ++i) { const double t = std::tan (kTau * .5 * fc[i] / sr); apc[i] = (t - 1) / (t + 1); apz[i] = 0; }
@@ -126,7 +132,7 @@ public:
     {
         if (! on) return 0;
         if (env.finished (n)) { on = false; return 0; }
-        const double a = gen(), b = gen(), e = env.body (n) * env.gate (n);
+        const double a = gen(), b = gen(), e = (sh.amp ? sh.ampAt ((double) n - t0) : env.body (n)) * env.gate (n);
         double y = post (dec2.process (a, b)) * gain;
         double s = y; for (int i = 0; i < 6; ++i) { const double v = apc[i] * s + apz[i]; apz[i] = s - apc[i] * v; s = v; }
         side += width * sideHp (s) * e;
@@ -134,11 +140,12 @@ public:
         return y * e + pk * env.gate (n);
     }
     // One note, without envelope: peak before the drive and RMS after the last high-pass.
-    static void calibrate (const Params& p, const psy::MacroTargets& m, double f0, double sr, double& gainCal, double& preCal)
+    static void calibrate (const Params& p, const psy::MacroTargets& m, double f0, double sr, double& gainCal, double& preCal, bool open = false)
     {
         MidVoice v; NotePlan q; q.f0 = q.midF0 = f0; q.slot = q.slot0 = .1 * sr; q.gate = .09 * sr; q.rel = 100;
         const double srL = 48000;                                 // fixed rate: same calibration at every host rate
-        q.slot = q.slot0 = .1 * srL; q.gate = .09 * srL;
+        q.slot = q.slot0 = .1 * srL; q.gate = q.mGate = .09 * srL; q.mRel = q.rel;
+        if (open) { q.sh.ftype = nrsh::fLow12; q.sh.fcut = 18000; }                    // the replacement filter, wide open
         v.start (0, 0, q, p, m, srL, 1, 1);
         double pk = 1e-6; v.start (0, 0, q, p, m, srL, 1, 1); v.probe = &pk;
         const int n = (int) (.07 * srL); for (int i = 0; i < n; ++i) { v.gen(); v.gen(); }
@@ -152,11 +159,12 @@ private:
     static double white (uint32_t& s) { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return s * (2.0 / 4294967296.0) - 1.0; }
     double gen()
     {
-        if ((((int) k) & 15) == 0 && ((glideAt >= 0 && k >= glideAt) || (slideSt != 0 && k <= slideLen + 16)))
+        if ((((int) k) & 15) == 0 && ((glideAt >= 0 && k >= glideAt) || (slideSt != 0 && k <= slideLen + 16) || sh.pitch))
         {
             double e = 0; if (glideAt >= 0 && k >= glideAt) e += psyenv::raisedCos ((k - glideAt) / glideLen);
             if (slideSt != 0) e += slideSt / 12 * (1 - psyenv::raisedCos (k / slideLen));
-            const double f = f0m * std::exp2 (e); inc = f / os; saw.setFreq (f, os);
+            if (sh.pitch) e += sh.semis (.5 * k + 4) / 12;
+            const double f = std::min (sh.pitch ? .2 * os : 1e9, f0m * std::exp2 (e)); inc = f / os; saw.setFreq (f, os);
         }
         double lfo = 0; if (talkDepth > 0) { const double ph = k / talkPeriod; lfo = .5 - .5 * psy32::sinCycle (wrapC (ph + .25)); }
         double x = (1 - pmMix) * saw.next();
@@ -169,12 +177,18 @@ private:
         if (noise > 0) x += noise * white (rng);
         if (fmMix > 0) x += fmMix * (.7 * fm.next (inc, inc, 1 + .25 * talkDepth * lfo) - x);
         x = pre (x);
-        lad.setCutoff (talkDepth > 0 ? cut ((int64_t) k) * std::exp2 (talkDepth * lfo) : cut ((int64_t) k), os); double y = lad.process (x);
+        double y;
+        if (sh.ftype > 0)                                         // the filter section replaces the ladder; Talk, accents and Motion still move it
+        {
+            if ((((int) k) & 15) == 0) filt.set (sh.ftype, sh.cutoff (.5 * k) * (talkDepth > 0 ? std::exp2 (talkDepth * lfo) : 1.0), sh.freso, os);
+            y = filt.run (x);
+        }
+        else { lad.setCutoff (talkDepth > 0 ? cut ((int64_t) k) * std::exp2 (talkDepth * lfo) : cut ((int64_t) k), os); y = lad.process (x); }
         if (probe) *probe = std::max (*probe, std::abs (y));
         y = lp (std::tanh (dg * y)); ++k;
         return y;
     }
-    nrfm::Voice fm; double fmMix = 0; psy32::BassSaw saw; nlf::LadderNL<double> lad; psyenv::CutoffEnv cut; Biquad lp, pickHp; HP4 pre, post, sideHp; psy34::Decim2 dec2; psyenv::NoteEnv env;
+    nrsh::Plan sh; nrsh::Filter filt; double t0 = 0; nrfm::Voice fm; double fmMix = 0; psy32::BassSaw saw; nlf::LadderNL<double> lad; psyenv::CutoffEnv cut; Biquad lp, pickHp; HP4 pre, post, sideHp; psy34::Decim2 dec2; psyenv::NoteEnv env;
     double sr = 48000, os = 96000, pmMix = 0, inc = 0, car = 1, mod = 1, pc = 0, pm = 0, idx = 0, idxSus = 0, idxDec = 0, ie = 1, fb = 0, m1 = 0, m2 = 0, noise = 0;
     double slideSt = 0, slideLen = 16, talkDepth = 0, talkPeriod = 16, dg = 1, gain = 1, glideAt = -1, glideLen = 1, f0m = 46, k = 0, width = 0, pickG = 0, pickD = 0, apc[6] {}, apz[6] {}; int64_t n0 = 0; uint32_t rng = 1, prng = 1; double* probe = nullptr;
 };
@@ -336,10 +350,11 @@ public:
         (void) styleCut; psy::MacroTargets m {}; const Params& p = q.p; m.bassCutoffHz = p[p_mid_cutHz]; m.midPostLpHz = p[p_mid_lpHz]; m.pmIndex = p[p_mid_index]; m.bassAttackMs = p[p_amp_attMs];
         m.bassSustain = p[p_amp_sustain]; m.bassHoldT16 = p[p_amp_hold]; m.midDb = 0;
         MidVoice::calibrate (p, m, 440 * std::exp2 ((p[p_root] - 69) / 12.0), 48000, q.calG, q.calP);
+        MidVoice::calibrate (p, m, 440 * std::exp2 ((p[p_root] - 69) / 12.0), 48000, q.calG2, q.calP2, true);
     }
 
     // out: left/right (right may be null). stems, if given, receive kick and bass mid-channel before the output gain.
-    void process (const psy::HostTime& h0, const Live& lv, float* L, float* R, int n, float* stemK = nullptr, float* stemB = nullptr)
+    void process (const psy::HostTime& h0, const Live& lv, float* L, float* R, int n, float* stemK = nullptr, float* stemB = nullptr, Outs o = {})
     {
         psy::HostTime h = h0; int done = 0;
         while (done < n)
@@ -353,13 +368,13 @@ public:
                 { if (hasPending) { patch = pending; hasPending = false; } slot = std::clamp (lv.slot, 0, kSlots - 1); pendingAge = 0; patchDirty = true; }
                 else { m = std::min (m, (int) std::ceil (left)); pendingAge += m; }
             }
-            core (h, lv, L + done, R ? R + done : nullptr, m, stemK ? stemK + done : nullptr, stemB ? stemB + done : nullptr);
+            core (h, lv, L + done, R ? R + done : nullptr, m, stemK ? stemK + done : nullptr, stemB ? stemB + done : nullptr, { o.kl ? o.kl + done : nullptr, o.kr ? o.kr + done : nullptr, o.bl ? o.bl + done : nullptr, o.br ? o.br + done : nullptr });
             h.ppq += m * h.bpm / (60.0 * sr); if (h.hasLoop && h.ppq >= h.loopEnd && h0.ppq < h.loopEnd && h.loopEnd > h.loopStart) h.ppq = h.loopStart + std::fmod (h.ppq - h.loopEnd, h.loopEnd - h.loopStart);
             done += m;
         }
     }
 private:
-    void core (const psy::HostTime& host, const Live& lv, float* L, float* R, int n, float* stemK, float* stemB)
+    void core (const psy::HostTime& host, const Live& lv, float* L, float* R, int n, float* stemK, float* stemB, const Outs& o)
     {
         live = lv; const Params& p = patch.p;
         gen = genSettings (p, groove(), live.fill);
@@ -390,7 +405,9 @@ private:
         static const psy34::SoftClip safe { 0.95 }; constexpr double c = 0.966;                 // -0.3 dBFS
         for (int i = 0; i < n; ++i)
         {
-            const double m = (kb[(size_t) i] + bb[(size_t) i]), sd = live.mono || R == nullptr ? 0.0 : sb[(size_t) i], g = go.next();
+            const double m = live.mainKick ? live.mainBass ? kb[(size_t) i] + bb[(size_t) i] : kb[(size_t) i] : live.mainBass ? bb[(size_t) i] : 0.f, side = live.mono ? 0.0 : sb[(size_t) i], sd = R == nullptr || ! live.mainBass ? 0.0 : side, g = go.next();
+            if (o.kl) o.kl[i] = (float) (g * kb[(size_t) i]); if (o.kr) o.kr[i] = (float) (g * kb[(size_t) i]);
+            if (o.bl) o.bl[i] = (float) (g * (bb[(size_t) i] + (o.br ? side : 0.0))); if (o.br) o.br[i] = (float) (g * (bb[(size_t) i] - side));
             const double pk = g * (std::abs (m) + std::abs (sd)); double lim = 1;
             if (pk > .95 * c) { lim = c * safe.f (pk / c) / pk; status.clips.fetch_add (1, std::memory_order_relaxed); }
             L[i] = (float) (g * lim * (m + sd)); if (R) R[i] = (float) (g * lim * (m - sd));
@@ -452,15 +469,19 @@ private:
             nrfm::Context c; c.os = 2 * sr; c.f0 = k.fEnd; c.t16 = 2 * t16; c.end = len * .001 * c.os; c.accent = k.gainDb < 0 ? .4 : 1; c.dark = live.darkness; c.depth = live.depth; k.fm = nrfm::makePlan (&p[p_kfm_mix], c);
             if (overlap) { k.fm.idxEnd = std::min (ownMs, len) * .001 * c.os; k.fm.idxFade = .012 * c.os; }   // only a clean fundamental rings under the bass
         }
-        double loss = 0, scale = 1; const double target = live.phaseTrim / 360.0;
+        {   // filter, amp ADSR and pitch envelope. A filter turns the phase of the fundamental, so the lock aims that much ahead
+            nrsh::Context c; c.sr = 1; c.one = 1e-5; c.end = len * .001; c.accent = k.gainDb < 0 ? .4 : 1; c.dark = live.darkness; c.depth = live.depth; k.sh = nrsh::makePlan (&p[p_ksh_ftype], c);
+        }
+        const double onset = std::min (ownMs, W) * 1e-3, turn = nrsh::Filter::phase (k.sh.ftype, k.fEnd, k.sh.cutoff (std::min (onset, len * 1e-3)), k.sh.freso, sr);
+        double loss = 0, scale = 1; const double target = live.phaseTrim / 360.0 - turn;
         if (live.lock) scale = psykick::lockPhase (k, W, target, overlap ? .04 : .10);
         {   // phase difference at the first bass note, for the display
-            const double N = psykick::excessCycles (k.fEnd, k.clickSt, k.clickMs * 1e-3, k.bodySt, k.bodyMs * 1e-3, -1); double d = k.fEnd * std::min (ownMs, W) * 1e-3 + N - target; d -= std::floor (d + .5);
+            const double N = psykick::excessCycles (k.fEnd, k.clickSt, k.clickMs * 1e-3, k.bodySt, k.bodyMs * 1e-3, -1) + psykick::envelopeCycles (k, 1, onset); double d = k.fEnd * std::min (ownMs, W) * 1e-3 + N - target; d -= std::floor (d + .5);
             if (overlap) loss = 20 * std::log10 (std::max (.05, std::abs (std::cos (kTau * .5 * d))));
         }
         if (! e.mute && ! live.kickMute)
         {
-            kick.trigger (k, 0); kickGateEnd = (double) now + e.s + len * .001 * sr; kickFade = std::min (k.fadeMs, .35 * len) * .001 * sr; kickOverlap = overlap;
+            kick.trigger (k, 0); kickGateEnd = (double) now + e.s + len * .001 * sr; kickFade = (k.sh.amp ? std::min (k.sh.arel * 1e3, .9 * len) : std::min (k.fadeMs, .35 * len)) * .001 * sr; kickOverlap = overlap;
             if (own < kBarTicks && (ownMs - len) * .001 * sr < .040 * sr) rumShut = std::max (rumShut, (double) now + e.s + (ownMs + 2) * .001 * sr);   // no rumble in gaps under 40 ms
             status.kickMs = (float) len; status.gapMs = (float) (own >= kBarTicks ? 999 : ownMs - len); status.lossDb = (float) loss; status.scale = (float) scale;
         }
@@ -497,6 +518,8 @@ private:
         q.level = std::pow (10.0, lev / 20); q.accent = note.accent == soft ? .6 : note.accent == ghost ? .3 : 1; q.fmDark = live.darkness; q.t16 = t16;
         const double next = nextEvent (e.t) * tk; q.slot = next; q.rel = p[p_amp_relMs] * .001 * sr;
         const auto g = psyenv::fitGate (next, m.bassGate * std::max (.3, gateMul) * note.len * tk, q.rel, .003 * sr); q.gate = g.gate; q.rel = g.release;
+        const bool ampOn = p[p_bsh_aon] > .5f; q.mGate = q.gate; q.mRel = q.rel;
+        if (ampOn) { const auto r = psyenv::fitGate (next, m.bassGate * std::max (.3, gateMul) * note.len * tk, std::max (1.0, p[p_bsh_arel] * .001 * sr), .003 * sr, .8); q.mGate = r.gate; q.mRel = r.release; if (p[p_bsh_asub] > .5f) { q.gate = r.gate; q.rel = r.release; } }
         q.dark = std::max (0.f, 2 * live.darkness - 1);
         q.slot0 = std::min (t16, std::max (next, .4 * t16)); q.subGate = q.gate;
         if (note.glideTick >= 0) q.glideAt = (note.glideTick - note.tick) * tk;
@@ -520,8 +543,9 @@ private:
             q.envOct += 1.5 * dp * v; q.idxScale *= 1 + .8 * dp * (v - .5); q.midScale = dB (2 * dp * (v - .5));
         }
         q.idxScale *= 1 + .5 * live.morph * ph; q.midScale *= dB (3.0 * live.morph * ph - 10.0 * (live.darkness - .5));   // the drive would otherwise refill what the filter removes
+        { nrsh::Context c; c.sr = sr; c.end = q.mGate + q.mRel; c.accent = q.accent; c.dark = live.darkness; c.depth = live.depth; c.key = q.midF0 / 46.25; c.envOct = q.envOct; q.sh = nrsh::makePlan (&p[p_bsh_ftype], c); }
         if (q.startSub) { sub[si].choke (abs, .002 * sr); si ^= 1; sub[si].start (abs, e.f, q, p, m, sr); if (next - q.subGate - q.rel < .040 * sr) rumShut = std::max (rumShut, (double) abs + next + .002 * sr); }
-        mid[mi].choke (abs, .002 * sr); mi ^= 1; mid[mi].start (abs, e.f, q, p, m, sr, patch.calG, patch.calP);
+        mid[mi].choke (abs, .002 * sr); mi ^= 1; mid[mi].start (abs, e.f, q, p, m, sr, q.sh.ftype > 0 ? patch.calG2 : patch.calG, q.sh.ftype > 0 ? patch.calP2 : patch.calP);
     }
     void render (int a, int b)
     {
