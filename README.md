@@ -10,7 +10,9 @@ A kick and bass groove instrument for dark psytrance and hypnotic 4/4 techno. It
 The first build downloads JUCE 9.0.7 from GitHub and takes several minutes.
 No Mac at hand: push this folder to a GitHub repository and run the "macOS plugin" action.
 
-**Status:** built and tested on Linux. The Mac build has not been run yet.
+**Download:** a ready-made Mac build (VST3 and AU, Apple Silicon and Intel) is on the Releases page. It is not notarised, so macOS blocks it until you clear the quarantine flag: `xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/Nightroot.vst3` (same for `Components/Nightroot.component`).
+
+**Status:** the Mac build passes the unit tests, auval and pluginval on GitHub. It has not been tried in a DAW yet.
 
 ## Use it
 - Load it on an instrument track and press play. It follows the DAW's tempo and position; no MIDI is needed. **Preview** plays while the DAW is stopped. If a DAW stays silent, put an empty MIDI clip on the track.
